@@ -185,6 +185,11 @@ internal partial class EditorForm : Form
 		await Workspace.ExportHeadlessPatchByDialogAsync();
 	}
 
+	private async void ExportModPackageMainMenuItem_Click(object? sender, EventArgs e)
+	{
+		await Workspace.ExportModPackageByDialogAsync();
+	}
+
 	private void FindInArchiveMainMenuItem_Click(object? sender, EventArgs e)
 	{
 		this.browseTreeForm.Show();
@@ -572,6 +577,7 @@ internal partial class EditorForm : Form
 		this.saveAsMainMenuItem.Enabled = Workspace.Archive != null;
 		this.saveMainMenuItem.Enabled = Workspace.ArchiveIsModified;
 		this.exportPatchMainMenuItem.Enabled = Workspace.ArchiveSource is HeadlessSource && Workspace.ArchiveIsModified;
+		this.exportModPackageMainMenuItem.Enabled = Workspace.ArchiveSource is HeadlessSource && Workspace.ArchiveIsModified;
 		this.closeMainMenuItem.Enabled = Workspace.Archive != null;
 	}
 

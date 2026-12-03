@@ -105,6 +105,12 @@ internal interface INefsEditWorkspace
 	Task<bool> ExportHeadlessPatchByDialogAsync();
 
 	/// <summary>
+	/// Exports a standalone mod package (NefsModPatcher.exe, patch.json, and optional external LNG files).
+	/// </summary>
+	/// <returns>True if exported.</returns>
+	Task<bool> ExportModPackageByDialogAsync();
+
+	/// <summary>
 	/// Extracts the selected items' raw transformed bytes without decryption or decompression.
 	/// </summary>
 	/// <param name="items">The items to extract raw.</param>

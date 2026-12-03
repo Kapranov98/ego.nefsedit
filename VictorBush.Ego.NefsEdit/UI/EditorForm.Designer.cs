@@ -38,6 +38,7 @@
             this.saveMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.saveAsMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.exportPatchMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.exportModPackageMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator2 = new System.Windows.Forms.ToolStripSeparator();
             this.exitMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.editToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -106,6 +107,7 @@
             this.saveMainMenuItem,
             this.saveAsMainMenuItem,
             this.exportPatchMainMenuItem,
+            this.exportModPackageMainMenuItem,
             this.toolStripSeparator2,
             this.exitMainMenuItem});
             this.fileMainMenuItem.Name = "fileMainMenuItem";
@@ -158,6 +160,13 @@
             this.exportPatchMainMenuItem.Size = new System.Drawing.Size(210, 26);
             this.exportPatchMainMenuItem.Text = "Export 16-byte Patch JSON...";
             this.exportPatchMainMenuItem.Click += new System.EventHandler(this.ExportPatchMainMenuItem_Click);
+            // 
+            // exportModPackageMainMenuItem
+            // 
+            this.exportModPackageMainMenuItem.Name = "exportModPackageMainMenuItem";
+            this.exportModPackageMainMenuItem.Size = new System.Drawing.Size(210, 26);
+            this.exportModPackageMainMenuItem.Text = "Export Mod Package...";
+            this.exportModPackageMainMenuItem.Click += new System.EventHandler(this.ExportModPackageMainMenuItem_Click);
             // 
             // toolStripSeparator2
             // 
@@ -499,6 +508,7 @@
         private System.Windows.Forms.ToolStripMenuItem filePreviewMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem extractRawToToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem exportPatchMainMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem exportModPackageMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem findInArchiveMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem copyPathMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem extractRawContextMenuItem;

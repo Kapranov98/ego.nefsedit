@@ -27,9 +27,17 @@
     <PackageReference Include="DockPanelSuite.ThemeVS2015" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Remove="Resources\NefsModPatcher.cs" />
+    <EmbeddedResource Include="Resources\NefsModPatcher.cs" />
     <Content Include="Resources\question.ico" />
     <Content Include="README.md">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+  <Target Name="BuildNefsModPatcher" AfterTargets="Build">
+    <PropertyGroup>
+      <NetFxCsc>$(WinDir)\Microsoft.NET\Framework64\v4.0.30319\csc.exe</NetFxCsc>
+    </PropertyGroup>
+    <Exec Condition="Exists('$(NetFxCsc)')" Command="&quot;$(NetFxCsc)&quot; /nologo /utf8output /target:winexe /platform:x64 /optimize+ /warn:4 /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /out:&quot;$(TargetDir)NefsModPatcher.exe&quot; &quot;$(MSBuildProjectDirectory)\Resources\NefsModPatcher.cs&quot;" />
+  </Target>
 </Project>

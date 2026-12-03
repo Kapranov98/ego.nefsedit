@@ -3,8 +3,10 @@
 using Microsoft.Extensions.Logging;
 using System.IO;
 using System.IO.Abstractions;
+using System.Text;
 using VictorBush.Ego.NefsEdit.Commands;
 using VictorBush.Ego.NefsEdit.Services;
+using VictorBush.Ego.NefsEdit.UI;
 using VictorBush.Ego.NefsEdit.Utility;
 using VictorBush.Ego.NefsLib;
 using VictorBush.Ego.NefsLib.ArchiveSource;
@@ -383,6 +385,210 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 	}
 
 	/// <inheritdoc/>
+	public async Task<bool> ExportModPackageByDialogAsync()
+	{
+		if (Archive == null || ArchiveSource is not HeadlessSource headlessSource)
+		{
+			UiService.ShowMessageBox("Mod package export is available for open executable-header archives (e.g. game.dat).", icon: MessageBoxIcon.Information);
+			return false;
+		}
+
+		var replacedItems = Archive.Items.EnumerateById()
+			.Where(i => i.Type == NefsItemType.File && i.State == NefsItemState.Replaced)
+			.ToList();
+		if (replacedItems.Count == 0)
+		{
+			UiService.ShowMessageBox("No replaced files to export.", icon: MessageBoxIcon.Information);
+			return false;
+		}
+
+		var replacedLngs = replacedItems
+			.Where(i => i.FileName.EndsWith(".lng", StringComparison.OrdinalIgnoreCase))
+			.ToList();
+		var skuItem = Archive.Items.EnumerateById().FirstOrDefault(i =>
+			i.Type == NefsItemType.File &&
+			Archive.Items.GetItemFilePath(i.Id).Replace('\\', '/').Equals("system/config_sku.xml", StringComparison.OrdinalIgnoreCase));
+
+		string? sourceSku = null;
+		if (replacedLngs.Count > 0 && skuItem != null)
+		{
+			var relPath = Archive.Items.GetItemFilePath(replacedLngs[0].Id).Replace('\\', '/');
+			var parts = relPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+			if (parts.Length >= 2)
+			{
+				sourceSku = parts[^2];
+			}
+		}
+
+		using var dlg = new ExportModPackageForm(sourceSku, replacedLngs.Count);
+		if (dlg.ShowDialog() != DialogResult.OK)
+		{
+			return false;
+		}
+
+		var outDir = dlg.OutputDirectory;
+		var packageName = dlg.PackageName;
+		var redirectLng = dlg.RedirectLngExternal && !string.IsNullOrEmpty(sourceSku) && skuItem != null;
+		var targetSku = dlg.TargetSku;
+		var aliasEngJap = dlg.AliasEngAndJap;
+
+		var exported = false;
+		await ProgressService.RunModalTaskAsync(p => Task.Run(async () =>
+		{
+			try
+			{
+				using var t = p.BeginTask(1.0f, "Building mod package");
+				FileSystem.Directory.CreateDirectory(outDir);
+
+				var looseFiles = new List<ModPackageExporter.LooseFileEntry>();
+				var skipItemIds = new HashSet<NefsItemId>();
+
+				if (redirectLng)
+				{
+					var seenLngNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (var lngItem in replacedLngs)
+					{
+						skipItemIds.Add(lngItem.Id);
+						if (!seenLngNames.Add(lngItem.FileName))
+						{
+							continue;
+						}
+
+						var targetNames = new List<string> { lngItem.FileName };
+						if (aliasEngJap && replacedLngs.Count == 1)
+						{
+							if (!targetNames.Contains("language_eng.lng", StringComparer.OrdinalIgnoreCase))
+							{
+								targetNames.Add("language_eng.lng");
+							}
+
+							if (!targetNames.Contains("language_jap.lng", StringComparer.OrdinalIgnoreCase))
+							{
+								targetNames.Add("language_jap.lng");
+							}
+						}
+
+						foreach (var name in targetNames)
+						{
+							var relTarget = Path.Combine("localisation", targetSku, name);
+							var relSource = Path.Combine("payload", relTarget);
+							var fullDst = Path.Combine(outDir, relSource);
+							var dstDir = Path.GetDirectoryName(fullDst);
+							if (!string.IsNullOrEmpty(dstDir))
+							{
+								FileSystem.Directory.CreateDirectory(dstDir);
+							}
+
+							using (var src = FileSystem.OpenRead(lngItem.DataSource))
+							using (var dst = FileSystem.File.Open(fullDst, FileMode.Create, FileAccess.Write, FileShare.None))
+							{
+								src.Seek(lngItem.DataSource.Offset, SeekOrigin.Begin);
+								await src.CopyPartialAsync(dst, lngItem.DataSource.Size.ExtractedSize, p.CancellationToken).ConfigureAwait(false);
+							}
+
+							var sha = ModPackageExporter.ComputeSha256File(fullDst);
+							looseFiles.Add(new ModPackageExporter.LooseFileEntry(relSource, relTarget, sha));
+						}
+					}
+				}
+
+				var regions = await PrepareHeadlessReplacementsAsync(p, skipItemIds).ConfigureAwait(false);
+
+				if (redirectLng && skuItem != null && skuItem.State != NefsItemState.Replaced)
+				{
+					var (rawSkuBytes, truncated) = await ReadItemPreviewBytesAsync(skuItem, int.MaxValue, p.CancellationToken).ConfigureAwait(false);
+					if (truncated)
+					{
+						throw new InvalidDataException("system/config_sku.xml could not be read completely.");
+					}
+
+					var patchedSkuPlain = ModPackageExporter.PatchConfigSkuBytes(rawSkuBytes, sourceSku!, targetSku);
+					byte[] patchedSkuTransformed;
+					if (skuItem.Transform == null)
+					{
+						patchedSkuTransformed = patchedSkuPlain;
+					}
+					else
+					{
+						using var plainStream = new MemoryStream(patchedSkuPlain);
+						using var outMs = new MemoryStream();
+						await NefsTransformer.TransformAsync(plainStream, 0, (uint)patchedSkuPlain.Length, outMs, 0, skuItem.Transform, p).ConfigureAwait(false);
+						patchedSkuTransformed = outMs.ToArray();
+					}
+
+					if (!this.originalFileExtents.TryGetValue(skuItem.Id, out var skuOrig))
+					{
+						throw new InvalidOperationException("Original extent missing for system/config_sku.xml.");
+					}
+
+					if ((uint)patchedSkuTransformed.Length > skuOrig.TransformedSize)
+					{
+						throw new InvalidOperationException("Patched system/config_sku.xml exceeds original slot size.");
+					}
+
+					regions.Add(new HeadlessPatchUtility.ReplacementRegion("system/config_sku.xml", skuOrig.Offset, patchedSkuTransformed));
+				}
+
+				string origSha;
+				string patchedSha;
+				List<HeadlessPatchUtility.PatchBlock> blocks;
+
+				using (var origStream = FileSystem.File.OpenRead(headlessSource.DataFilePath))
+				{
+					blocks = HeadlessPatchUtility.Compute16ByteDiffBlocks(origStream, regions);
+					origSha = HeadlessPatchUtility.ComputeSha256(origStream);
+				}
+
+				var tempCopy = Path.Combine(Path.GetTempPath(), $"nefsedit-pkg-{Guid.NewGuid():N}.dat");
+				try
+				{
+					FileSystem.File.Copy(headlessSource.DataFilePath, tempCopy, true);
+					using (var patchStream = FileSystem.File.Open(tempCopy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+					{
+						foreach (var region in regions)
+						{
+							patchStream.Seek(region.EntryOffset, SeekOrigin.Begin);
+							await patchStream.WriteAsync(region.NewBytes, p.CancellationToken).ConfigureAwait(false);
+						}
+
+						patchedSha = HeadlessPatchUtility.ComputeSha256(patchStream);
+					}
+				}
+				finally
+				{
+					if (FileSystem.File.Exists(tempCopy))
+					{
+						FileSystem.File.Delete(tempCopy);
+					}
+				}
+
+				var patchJsonPath = Path.Combine(outDir, "patch.json");
+				var json = ModPackageExporter.FormatModPackageJson(packageName, origSha, patchedSha, blocks, looseFiles);
+				await FileSystem.File.WriteAllTextAsync(patchJsonPath, json, Encoding.UTF8, p.CancellationToken).ConfigureAwait(false);
+
+				var patcherPath = Path.Combine(outDir, "NefsModPatcher.exe");
+				ModPackageExporter.WritePatcherExecutable(patcherPath);
+
+				exported = true;
+				Log.LogInformation($"Exported mod package to {outDir}: {blocks.Count} patch block(s), {looseFiles.Count} loose file(s).");
+				UiService.ShowMessageBox(
+					$"Mod package exported to:\r\n{outDir}\r\n\r\n" +
+					$"- NefsModPatcher.exe\r\n- patch.json ({blocks.Count} 16-byte block(s))\r\n- {looseFiles.Count} loose file(s) in payload\\",
+					"Export Complete",
+					MessageBoxButtons.OK,
+					MessageBoxIcon.Information);
+			}
+			catch (Exception ex)
+			{
+				Log.LogError(ex, $"Failed to export mod package to {outDir}.");
+				UiService.ShowMessageBox($"Failed to export mod package:\r\n{ex.Message}", icon: MessageBoxIcon.Error);
+			}
+		}));
+
+		return exported;
+	}
+
+	/// <inheritdoc/>
 	public async Task<bool> ExtractItemsByDialogAsync(IReadOnlyList<NefsItem> items)
 	{
 		if (items == null || items.Count == 0)
@@ -732,7 +938,9 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 		}
 	}
 
-	private async Task<List<HeadlessPatchUtility.ReplacementRegion>> PrepareHeadlessReplacementsAsync(NefsProgress p)
+	private async Task<List<HeadlessPatchUtility.ReplacementRegion>> PrepareHeadlessReplacementsAsync(
+		NefsProgress p,
+		HashSet<NefsItemId>? skipItemIds = null)
 	{
 		if (Archive == null)
 		{
@@ -745,6 +953,11 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 		foreach (var item in Archive.Items.EnumerateById())
 		{
 			if (item.State == NefsItemState.None || item.Type == NefsItemType.Directory)
+			{
+				continue;
+			}
+
+			if (skipItemIds != null && skipItemIds.Contains(item.Id))
 			{
 				continue;
 			}
