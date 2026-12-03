@@ -71,6 +71,16 @@ internal interface ISettingsService
 	/// </summary>
 	List<RecentFile> RecentFiles { get; set; }
 
+	int? WindowLeft { get; set; }
+
+	int? WindowTop { get; set; }
+
+	int? WindowWidth { get; set; }
+
+	int? WindowHeight { get; set; }
+
+	bool WindowMaximized { get; set; }
+
 	/// <summary>
 	/// Shows a dialog to choose the quick extract dir.
 	/// </summary>

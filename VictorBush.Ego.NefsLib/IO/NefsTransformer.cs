@@ -303,7 +303,7 @@ public class NefsTransformer : INefsTransformer
 		NefsProgress p)
 	{
 		using (var inputStream = FileSystem.File.OpenRead(inputFile))
-		using (var outputStream = FileSystem.File.OpenWrite(outputFile))
+		using (var outputStream = FileSystem.File.Open(outputFile, FileMode.Create, FileAccess.Write, FileShare.None))
 		{
 			return await TransformAsync(inputStream, 0, (uint)inputStream.Length, outputStream, 0, transform, p);
 		}
@@ -317,7 +317,7 @@ public class NefsTransformer : INefsTransformer
 		NefsProgress p)
 	{
 		using (var inputStream = FileSystem.OpenRead(input))
-		using (var outputStream = FileSystem.File.OpenWrite(outputFile))
+		using (var outputStream = FileSystem.File.Open(outputFile, FileMode.Create, FileAccess.Write, FileShare.None))
 		{
 			return await TransformAsync(inputStream, 0, (uint)inputStream.Length, outputStream, 0, transform, p);
 		}
@@ -350,7 +350,7 @@ public class NefsTransformer : INefsTransformer
 		NefsProgress p)
 	{
 		using (var inputStream = FileSystem.File.OpenRead(inputFile))
-		using (var outputStream = FileSystem.File.OpenWrite(outputFile))
+		using (var outputStream = FileSystem.File.Open(outputFile, FileMode.Create, FileAccess.Write, FileShare.None))
 		{
 			return await TransformAsync(inputStream, inputOffset, inputLength, outputStream, outputOffset, transform, p);
 		}

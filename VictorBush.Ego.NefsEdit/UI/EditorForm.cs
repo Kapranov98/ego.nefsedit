@@ -1,10 +1,14 @@
 // See LICENSE.txt for license information.
 
+using System.IO;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using VictorBush.Ego.NefsEdit.Commands;
 using VictorBush.Ego.NefsEdit.Services;
 using VictorBush.Ego.NefsEdit.Workspace;
+using VictorBush.Ego.NefsLib.ArchiveSource;
 using VictorBush.Ego.NefsLib.Item;
+using WeifenLuo.WinFormsUI.Docking;
 
 namespace VictorBush.Ego.NefsEdit.UI;
 
@@ -13,6 +17,8 @@ namespace VictorBush.Ego.NefsEdit.UI;
 /// </summary>
 internal partial class EditorForm : Form
 {
+	private static readonly string DockLayoutFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dockpanel.xml");
+
 	private readonly ILogger<EditorForm> logger;
 	private readonly IProgressService progressService;
 	private ArchiveDebugForm archiveDebugForm;
@@ -101,12 +107,16 @@ internal partial class EditorForm : Form
 	private void EditorForm_FormClosing(object sender, FormClosingEventArgs e)
 	{
 		Quit(e);
+		if (!e.Cancel)
+		{
+			SaveWindowAndLayout();
+		}
 	}
 
 	private void EditorForm_Load(object sender, EventArgs e)
 	{
 		// Set the dockpanel theme
-		var theme = new WeifenLuo.WinFormsUI.Docking.VS2015LightTheme();
+		var theme = new VS2015LightTheme();
 		this.browserDockPanel.Theme = theme;
 
 		// Create the different forms for the editor
@@ -121,14 +131,15 @@ internal partial class EditorForm : Form
 		// Redirect standard output to our console form
 		this.consoleForm.SetupConsole();
 
-		// Reset the form layout to the default layout
-		ResetToDefaultLayout();
+		// Load settings and restore window bounds
+		SettingsService.Load();
+		RestoreWindowBounds();
+
+		// Restore dock layout if saved, otherwise reset to default
+		LoadDockLayoutOrDefault();
 
 		// Setup menu item initial state
 		UpdateMenuItems();
-
-		// Load settings
-		SettingsService.Load();
 
 		Shown += EditorForm_FirstShown;
 	}
@@ -148,8 +159,54 @@ internal partial class EditorForm : Form
 		Application.Exit();
 	}
 
-	private void extractRawToToolStripMenuItem_Click(object sender, EventArgs e)
+	private async void extractRawToToolStripMenuItem_Click(object sender, EventArgs e)
 	{
+		await Workspace.ExtractItemsRawByDialogAsync(Workspace.SelectedItems);
+	}
+
+	private void CopyPathToolStripMenuItem_Click(object? sender, EventArgs e)
+	{
+		if (Workspace.Archive == null || Workspace.SelectedItems.Count == 0)
+		{
+			return;
+		}
+
+		var paths = Workspace.SelectedItems
+			.Select(i => Workspace.Archive.Items.GetItemFilePath(i.Id).Replace('\\', '/'))
+			.ToArray();
+		if (paths.Length > 0)
+		{
+			Clipboard.SetText(string.Join(Environment.NewLine, paths));
+		}
+	}
+
+	private async void ExportPatchMainMenuItem_Click(object? sender, EventArgs e)
+	{
+		await Workspace.ExportHeadlessPatchByDialogAsync();
+	}
+
+	private void FindInArchiveMainMenuItem_Click(object? sender, EventArgs e)
+	{
+		this.browseTreeForm.Show();
+		this.browseTreeForm.Focus();
+		this.browseTreeForm.FocusSearch();
+	}
+
+	private void ResetLayoutMainMenuItem_Click(object? sender, EventArgs e)
+	{
+		if (File.Exists(DockLayoutFilePath))
+		{
+			try
+			{
+				File.Delete(DockLayoutFilePath);
+			}
+			catch
+			{
+				// Ignore cleanup errors
+			}
+		}
+
+		ResetToDefaultLayout();
 	}
 
 	private async void ExtractToContextMenuItem_Click(object sender, EventArgs e)
@@ -318,53 +375,166 @@ internal partial class EditorForm : Form
 		Workspace.ReplaceSeletedItemByDialog();
 	}
 
+	private void ConfigureDockDefaults()
+	{
+		this.browseTreeForm.CloseButton = false;
+		this.browseTreeForm.CloseButtonVisible = false;
+		this.browseTreeForm.DockAreas = DockAreas.Document | DockAreas.Float;
+		this.browseTreeForm.HideOnClose = true;
+
+		this.browseAllForm.CloseButton = false;
+		this.browseAllForm.CloseButtonVisible = false;
+		this.browseAllForm.DockAreas = DockAreas.Document | DockAreas.Float;
+		this.browseAllForm.HideOnClose = true;
+
+		this.archiveDebugForm.CloseButton = false;
+		this.archiveDebugForm.CloseButtonVisible = false;
+		this.archiveDebugForm.DockAreas = DockAreas.Document | DockAreas.Float;
+		this.archiveDebugForm.HideOnClose = true;
+
+		this.itemDebugForm.CloseButton = false;
+		this.itemDebugForm.CloseButtonVisible = false;
+		this.itemDebugForm.DockAreas = DockAreas.Document | DockAreas.Float;
+		this.itemDebugForm.HideOnClose = true;
+
+		this.itemPreviewForm.Text = "File Preview";
+		this.itemPreviewForm.DockAreas = DockAreas.Document | DockAreas.DockLeft | DockAreas.DockRight | DockAreas.DockTop | DockAreas.DockBottom | DockAreas.Float;
+		this.itemPreviewForm.HideOnClose = true;
+
+		this.selectedFilePropertyForm.Text = "Item Details";
+		this.selectedFilePropertyForm.HideOnClose = true;
+
+		this.consoleForm.Text = "Console";
+		this.consoleForm.HideOnClose = true;
+	}
+
+	private IDockContent? DeserializeDockContent(string persistString)
+	{
+		if (persistString == typeof(BrowseTreeForm).FullName) return this.browseTreeForm;
+		if (persistString == typeof(BrowseAllForm).FullName) return this.browseAllForm;
+		if (persistString == typeof(ArchiveDebugForm).FullName) return this.archiveDebugForm;
+		if (persistString == typeof(ItemDebugForm).FullName) return this.itemDebugForm;
+		if (persistString == typeof(ItemPreviewForm).FullName) return this.itemPreviewForm;
+		if (persistString == typeof(PropertyGridForm).FullName) return this.selectedFilePropertyForm;
+		if (persistString == typeof(ConsoleForm).FullName) return this.consoleForm;
+		return null;
+	}
+
+	private void LoadDockLayoutOrDefault()
+	{
+		ConfigureDockDefaults();
+
+		if (File.Exists(DockLayoutFilePath))
+		{
+			try
+			{
+				this.browserDockPanel.LoadFromXml(DockLayoutFilePath, DeserializeDockContent);
+				if (this.itemPreviewForm.DockPanel == null && this.browseTreeForm.Pane != null)
+				{
+					this.itemPreviewForm.Show(this.browseTreeForm.Pane, DockAlignment.Bottom, 0.45);
+				}
+
+				return;
+			}
+			catch (Exception ex)
+			{
+				this.logger.LogWarning(ex, "Failed to load saved dock layout; falling back to default.");
+			}
+		}
+
+		ResetToDefaultLayout();
+	}
+
+	private void RestoreWindowBounds()
+	{
+		if (SettingsService.WindowLeft is int left &&
+			SettingsService.WindowTop is int top &&
+			SettingsService.WindowWidth is int width &&
+			SettingsService.WindowHeight is int height &&
+			width >= 400 &&
+			height >= 300)
+		{
+			var bounds = new Rectangle(left, top, width, height);
+			var visibleOnScreen = Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(bounds));
+			if (visibleOnScreen)
+			{
+				StartPosition = FormStartPosition.Manual;
+				Bounds = bounds;
+			}
+		}
+
+		if (SettingsService.WindowMaximized)
+		{
+			WindowState = FormWindowState.Maximized;
+		}
+	}
+
+	private void SaveWindowAndLayout()
+	{
+		try
+		{
+			var isMaximized = WindowState == FormWindowState.Maximized;
+			var bounds = isMaximized ? RestoreBounds : Bounds;
+			SettingsService.WindowLeft = bounds.Left;
+			SettingsService.WindowTop = bounds.Top;
+			SettingsService.WindowWidth = bounds.Width;
+			SettingsService.WindowHeight = bounds.Height;
+			SettingsService.WindowMaximized = isMaximized;
+			SettingsService.Save();
+		}
+		catch (Exception ex)
+		{
+			this.logger.LogWarning(ex, "Failed to save window settings.");
+		}
+
+		try
+		{
+			this.browserDockPanel.SaveAsXml(DockLayoutFilePath, Encoding.UTF8);
+		}
+		catch (Exception ex)
+		{
+			this.logger.LogWarning(ex, "Failed to save dock layout.");
+		}
+	}
+
 	/// <summary>
 	/// Resets the editor form to the default layout with the default windows open and docked in their default locations.
 	/// </summary>
 	private void ResetToDefaultLayout()
 	{
-		this.browseTreeForm.Show(this.browserDockPanel);
-		this.browseTreeForm.DockState = WeifenLuo.WinFormsUI.Docking.DockState.Document;
-		this.browseTreeForm.CloseButton = false;
-		this.browseTreeForm.CloseButtonVisible = false;
-		this.browseTreeForm.DockAreas = WeifenLuo.WinFormsUI.Docking.DockAreas.Document | WeifenLuo.WinFormsUI.Docking.DockAreas.Float;
-		this.browseTreeForm.HideOnClose = true;
+		this.browserDockPanel.SuspendLayout(true);
+		try
+		{
+			foreach (var content in new DockContent[]
+			{
+				this.browseTreeForm,
+				this.browseAllForm,
+				this.archiveDebugForm,
+				this.itemDebugForm,
+				this.itemPreviewForm,
+				this.selectedFilePropertyForm,
+				this.consoleForm,
+			})
+			{
+				content.DockPanel = null;
+			}
 
-		this.browseAllForm.Show(this.browserDockPanel);
-		this.browseAllForm.DockState = WeifenLuo.WinFormsUI.Docking.DockState.Document;
-		this.browseAllForm.CloseButton = false;
-		this.browseAllForm.CloseButtonVisible = false;
-		this.browseAllForm.DockAreas = WeifenLuo.WinFormsUI.Docking.DockAreas.Document | WeifenLuo.WinFormsUI.Docking.DockAreas.Float;
-		this.browseAllForm.HideOnClose = true;
+			ConfigureDockDefaults();
 
-		this.archiveDebugForm.Show(this.browserDockPanel);
-		this.archiveDebugForm.DockState = WeifenLuo.WinFormsUI.Docking.DockState.Document;
-		this.archiveDebugForm.CloseButton = false;
-		this.archiveDebugForm.CloseButtonVisible = false;
-		this.archiveDebugForm.DockAreas = WeifenLuo.WinFormsUI.Docking.DockAreas.Document | WeifenLuo.WinFormsUI.Docking.DockAreas.Float;
-		this.archiveDebugForm.HideOnClose = true;
+			this.browseTreeForm.Show(this.browserDockPanel, DockState.Document);
+			this.browseAllForm.Show(this.browserDockPanel, DockState.Document);
+			this.archiveDebugForm.Show(this.browserDockPanel, DockState.Document);
+			this.itemDebugForm.Show(this.browserDockPanel, DockState.Document);
+			this.browseTreeForm.Activate();
 
-		this.itemDebugForm.Show(this.browserDockPanel);
-		this.itemDebugForm.DockState = WeifenLuo.WinFormsUI.Docking.DockState.Document;
-		this.itemDebugForm.CloseButton = false;
-		this.itemDebugForm.CloseButtonVisible = false;
-		this.itemDebugForm.DockAreas = WeifenLuo.WinFormsUI.Docking.DockAreas.Document | WeifenLuo.WinFormsUI.Docking.DockAreas.Float;
-		this.itemDebugForm.HideOnClose = true;
-
-		this.itemPreviewForm.Show(this.browseTreeForm.Pane, WeifenLuo.WinFormsUI.Docking.DockAlignment.Bottom, 0.45);
-		this.itemPreviewForm.Text = "File Preview";
-		this.itemPreviewForm.DockAreas = WeifenLuo.WinFormsUI.Docking.DockAreas.Document | WeifenLuo.WinFormsUI.Docking.DockAreas.DockLeft | WeifenLuo.WinFormsUI.Docking.DockAreas.DockRight | WeifenLuo.WinFormsUI.Docking.DockAreas.DockTop | WeifenLuo.WinFormsUI.Docking.DockAreas.DockBottom | WeifenLuo.WinFormsUI.Docking.DockAreas.Float;
-		this.itemPreviewForm.HideOnClose = true;
-
-		this.selectedFilePropertyForm.Show(this.browserDockPanel);
-		this.selectedFilePropertyForm.DockState = WeifenLuo.WinFormsUI.Docking.DockState.DockRight;
-		this.selectedFilePropertyForm.Text = "Item Details";
-		this.selectedFilePropertyForm.HideOnClose = true;
-
-		this.consoleForm.Show(this.browserDockPanel);
-		this.consoleForm.DockState = WeifenLuo.WinFormsUI.Docking.DockState.DockBottom;
-		this.consoleForm.Text = "Console";
-		this.consoleForm.HideOnClose = true;
+			this.itemPreviewForm.Show(this.browseTreeForm.Pane, DockAlignment.Bottom, 0.45);
+			this.selectedFilePropertyForm.Show(this.browserDockPanel, DockState.DockRight);
+			this.consoleForm.Show(this.browserDockPanel, DockState.DockBottom);
+		}
+		finally
+		{
+			this.browserDockPanel.ResumeLayout(true, true);
+		}
 	}
 
 	private async void SaveAsToolStripMenuItem_Click(object sender, EventArgs e)
@@ -398,8 +568,10 @@ internal partial class EditorForm : Form
 		this.itemMainMenuItem.Visible = Workspace.SelectedItems.Count > 0;
 		this.undoMainMenuItem.Enabled = Workspace.CanUndo;
 		this.redoMainMenuItem.Enabled = Workspace.CanRedo;
+		this.findInArchiveMainMenuItem.Enabled = Workspace.Archive != null;
 		this.saveAsMainMenuItem.Enabled = Workspace.Archive != null;
 		this.saveMainMenuItem.Enabled = Workspace.ArchiveIsModified;
+		this.exportPatchMainMenuItem.Enabled = Workspace.ArchiveSource is HeadlessSource && Workspace.ArchiveIsModified;
 		this.closeMainMenuItem.Enabled = Workspace.Archive != null;
 	}
 

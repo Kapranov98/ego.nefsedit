@@ -47,6 +47,7 @@ internal partial class BrowseTreeForm : DockContent
 				new ColumnHeader() { Name = "filename", Text = "Name", Width = 200 },
 				new ColumnHeader() { Name = "compressedSize", Text = "Compressed Size" },
 				new ColumnHeader() { Name = "extractedSize", Text = "Extracted Size" },
+				new ColumnHeader() { Name = "path", Text = "Path", Width = 0 },
 		};
 
 		this.filesListView.ShowItemToolTips = true;
@@ -63,6 +64,107 @@ internal partial class BrowseTreeForm : DockContent
 	private IUiService UiService { get; }
 
 	private INefsEditWorkspace Workspace { get; }
+
+	public void FocusSearch()
+	{
+		this.searchTextBox.Focus();
+		this.searchTextBox.SelectAll();
+	}
+
+	private void SearchTextBox_TextChanged(object? sender, EventArgs e)
+	{
+		var query = this.searchTextBox.Text.Trim();
+		if (string.IsNullOrEmpty(query))
+		{
+			OpenDirectory(Directory);
+		}
+		else
+		{
+			SearchArchive(query);
+		}
+	}
+
+	private void ClearSearchButton_Click(object? sender, EventArgs e)
+	{
+		this.searchTextBox.Text = "";
+	}
+
+	private void SearchArchive(string query)
+	{
+		if (Workspace.Archive is null)
+		{
+			return;
+		}
+
+		const int maxResults = 2000;
+		var items = Workspace.Archive.Items;
+		this.filesListView.BeginUpdate();
+		try
+		{
+			this.filesListView.Items.Clear();
+			this.filesListItems.Clear();
+
+			var pathCol = this.filesListView.Columns["path"];
+			if (pathCol != null && pathCol.Width < 260)
+			{
+				pathCol.Width = 280;
+			}
+
+			var matches = 0;
+			foreach (var item in items.EnumerateById())
+			{
+				var fullPath = items.GetItemFilePath(item.Id);
+				if (!fullPath.Contains(query, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+
+				var listItem = CreateListViewItem(item, fullPath);
+				this.filesListItems.Add(item, listItem);
+				matches++;
+				if (matches >= maxResults)
+				{
+					break;
+				}
+			}
+
+			this.filesListView.Items.AddRange(this.filesListItems.Values.ToArray());
+			this.pathLabel.Text = matches >= maxResults
+				? $"Search: '{query}' ({maxResults}+ matches)"
+				: $"Search: '{query}' ({matches} matches)";
+		}
+		finally
+		{
+			this.filesListView.EndUpdate();
+		}
+	}
+
+	private ListViewItem CreateListViewItem(NefsItem item, string? fullPath)
+	{
+		var listItem = new ListViewItem
+		{
+			Text = item.Id.Value.ToString("X"),
+			Tag = item,
+		};
+
+		AddSubItem(listItem, "filename", item.FileName);
+
+		if (item.Type == NefsItemType.File)
+		{
+			AddSubItem(listItem, "compressedSize", item.CompressedSize.ToString("X"));
+			AddSubItem(listItem, "extractedSize", item.ExtractedSize.ToString("X"));
+		}
+		else
+		{
+			AddSubItem(listItem, "compressedSize", "");
+			AddSubItem(listItem, "extractedSize", "");
+			listItem.BackColor = Color.LightBlue;
+		}
+
+		AddSubItem(listItem, "path", fullPath ?? "");
+		UpdateListItem(listItem);
+		return listItem;
+	}
 
 	private void AddSubItem(ListViewItem item, string name, string text)
 	{
@@ -134,10 +236,12 @@ internal partial class BrowseTreeForm : DockContent
 			this.filesListView.Items.Clear();
 			this.filesListItems.Clear();
 			this.directoryTreeView.Nodes.Clear();
+		this.searchTextBox.Text = "";
 			return;
 		}
 
 		this.directoryTreeView.Nodes.Clear();
+		this.searchTextBox.Text = "";
 
 		var fileName = Path.GetFileName(Workspace.ArchiveSource!.FilePath);
 		var root = new TreeNode(fileName);
@@ -255,59 +359,53 @@ internal partial class BrowseTreeForm : DockContent
 		var items = Workspace.Archive.Items;
 
 		// Clear the directory contents list view
-		this.filesListView.Items.Clear();
-		this.filesListItems.Clear();
-
-		Directory = dir;
-		if (dir == null)
+		this.filesListView.BeginUpdate();
+		try
 		{
-			// Display contents of root
-			itemsInDir = items.EnumerateRootItems();
+			this.filesListView.Items.Clear();
+			this.filesListItems.Clear();
 
-			// This is the root of the archive
-			this.pathLabel.Text = @"\";
-		}
-		else
-		{
-			if (dir.Type != NefsItemType.Directory)
+			var pathCol = this.filesListView.Columns["path"];
+			if (pathCol != null)
 			{
-				// TODO : FIX
-				MessageBox.Show("TODO: Log this --- can't browse a file.");
+				pathCol.Width = 0;
 			}
 
-			// Display contents of specified directory
-			itemsInDir = items.EnumerateItemChildren(dir.Id);
-			this.pathLabel.Text = @"\" + items.GetItemFilePath(dir.Id);
-		}
+			Directory = dir;
+			if (dir == null)
+			{
+				// Display contents of root
+				itemsInDir = items.EnumerateRootItems();
 
-		// Load all items in the NeFS archive into the listview
-		foreach (var item in itemsInDir)
+				// This is the root of the archive
+				this.pathLabel.Text = @"\";
+			}
+			else
+			{
+				if (dir.Type != NefsItemType.Directory)
+				{
+					// TODO : FIX
+					MessageBox.Show("TODO: Log this --- can't browse a file.");
+				}
+
+				// Display contents of specified directory
+				itemsInDir = items.EnumerateItemChildren(dir.Id);
+				this.pathLabel.Text = @"\" + items.GetItemFilePath(dir.Id);
+			}
+
+			// Load all items in the NeFS archive into the listview
+			foreach (var item in itemsInDir)
+			{
+				var listItem = CreateListViewItem(item, null);
+				this.filesListItems.Add(item, listItem);
+			}
+
+			this.filesListView.Items.AddRange(this.filesListItems.Values.ToArray());
+		}
+		finally
 		{
-			var listItem = new ListViewItem();
-
-			// The list item is actually the first column
-			listItem.Text = item.Id.Value.ToString("X");
-
-			// Save a reference to the item object
-			listItem.Tag = item;
-
-			AddSubItem(listItem, "filename", item.FileName);
-
-			if (item.Type == NefsItemType.File)
-			{
-				AddSubItem(listItem, "compressedSize", item.CompressedSize.ToString("X"));
-				AddSubItem(listItem, "extractedSize", item.ExtractedSize.ToString("X"));
-			}
-
-			if (item.Type == NefsItemType.Directory)
-			{
-				listItem.BackColor = Color.LightBlue;
-			}
-
-			this.filesListItems.Add(item, listItem);
+			this.filesListView.EndUpdate();
 		}
-
-		this.filesListView.Items.AddRange(this.filesListItems.Values.ToArray());
 	}
 
 	private void UpButton_Click(object sender, EventArgs e)

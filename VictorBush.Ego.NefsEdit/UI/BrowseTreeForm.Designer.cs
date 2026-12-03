@@ -36,6 +36,10 @@
             this.forwardButton = new System.Windows.Forms.ToolStripButton();
             this.upButton = new System.Windows.Forms.ToolStripButton();
             this.pathLabel = new System.Windows.Forms.ToolStripLabel();
+            this.searchSeparator = new System.Windows.Forms.ToolStripSeparator();
+            this.searchLabel = new System.Windows.Forms.ToolStripLabel();
+            this.searchTextBox = new System.Windows.Forms.ToolStripTextBox();
+            this.clearSearchButton = new System.Windows.Forms.ToolStripButton();
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer1)).BeginInit();
             this.splitContainer1.Panel1.SuspendLayout();
             this.splitContainer1.Panel2.SuspendLayout();
@@ -95,7 +99,11 @@
             this.backButton,
             this.forwardButton,
             this.upButton,
-            this.pathLabel});
+            this.pathLabel,
+            this.clearSearchButton,
+            this.searchTextBox,
+            this.searchLabel,
+            this.searchSeparator});
             this.toolStrip.Location = new System.Drawing.Point(0, 0);
             this.toolStrip.Name = "toolStrip";
             this.toolStrip.Size = new System.Drawing.Size(665, 25);
@@ -137,6 +145,36 @@
             this.pathLabel.Size = new System.Drawing.Size(12, 22);
             this.pathLabel.Text = "\\";
             // 
+            // searchSeparator
+            // 
+            this.searchSeparator.Alignment = System.Windows.Forms.ToolStripItemAlignment.Right;
+            this.searchSeparator.Name = "searchSeparator";
+            this.searchSeparator.Size = new System.Drawing.Size(6, 25);
+            // 
+            // searchLabel
+            // 
+            this.searchLabel.Alignment = System.Windows.Forms.ToolStripItemAlignment.Right;
+            this.searchLabel.Name = "searchLabel";
+            this.searchLabel.Size = new System.Drawing.Size(45, 22);
+            this.searchLabel.Text = "Search:";
+            // 
+            // searchTextBox
+            // 
+            this.searchTextBox.Alignment = System.Windows.Forms.ToolStripItemAlignment.Right;
+            this.searchTextBox.Name = "searchTextBox";
+            this.searchTextBox.Size = new System.Drawing.Size(180, 25);
+            this.searchTextBox.TextChanged += new System.EventHandler(this.SearchTextBox_TextChanged);
+            // 
+            // clearSearchButton
+            // 
+            this.clearSearchButton.Alignment = System.Windows.Forms.ToolStripItemAlignment.Right;
+            this.clearSearchButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.clearSearchButton.Name = "clearSearchButton";
+            this.clearSearchButton.Size = new System.Drawing.Size(23, 22);
+            this.clearSearchButton.Text = "×";
+            this.clearSearchButton.ToolTipText = "Clear search";
+            this.clearSearchButton.Click += new System.EventHandler(this.ClearSearchButton_Click);
+            // 
             // BrowseTreeForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
@@ -167,5 +205,9 @@
         private System.Windows.Forms.ToolStripButton forwardButton;
         private System.Windows.Forms.ToolStripButton upButton;
         private System.Windows.Forms.ToolStripLabel pathLabel;
+        private System.Windows.Forms.ToolStripSeparator searchSeparator;
+        private System.Windows.Forms.ToolStripLabel searchLabel;
+        private System.Windows.Forms.ToolStripTextBox searchTextBox;
+        private System.Windows.Forms.ToolStripButton clearSearchButton;
     }
 }

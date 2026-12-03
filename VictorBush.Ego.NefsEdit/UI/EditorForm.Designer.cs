@@ -37,15 +37,18 @@
             this.toolStripSeparator6 = new System.Windows.Forms.ToolStripSeparator();
             this.saveMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.saveAsMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.exportPatchMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator2 = new System.Windows.Forms.ToolStripSeparator();
             this.exitMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.editToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.undoMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.redoMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.findInArchiveMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.itemMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.quickExtractMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator4 = new System.Windows.Forms.ToolStripSeparator();
             this.extractToMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.copyPathMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator3 = new System.Windows.Forms.ToolStripSeparator();
             this.replaceMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.viewMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -57,6 +60,8 @@
             this.toolStripSeparator1 = new System.Windows.Forms.ToolStripSeparator();
             this.itemDetailsMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.consoleMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.resetLayoutSeparator = new System.Windows.Forms.ToolStripSeparator();
+            this.resetLayoutMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolsMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.optionsMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.helpMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -66,6 +71,8 @@
             this.itemContextMenuStrip = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.quickExtractContextMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.extractToContextMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.extractRawContextMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.copyPathContextMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.ReplaceContextMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.extractRawToToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.mainMenuStrip.SuspendLayout();
@@ -98,6 +105,7 @@
             this.toolStripSeparator6,
             this.saveMainMenuItem,
             this.saveAsMainMenuItem,
+            this.exportPatchMainMenuItem,
             this.toolStripSeparator2,
             this.exitMainMenuItem});
             this.fileMainMenuItem.Name = "fileMainMenuItem";
@@ -140,9 +148,16 @@
             // saveAsMainMenuItem
             // 
             this.saveAsMainMenuItem.Name = "saveAsMainMenuItem";
-            this.saveAsMainMenuItem.Size = new System.Drawing.Size(190, 26);
+            this.saveAsMainMenuItem.Size = new System.Drawing.Size(210, 26);
             this.saveAsMainMenuItem.Text = "Save As...";
             this.saveAsMainMenuItem.Click += new System.EventHandler(this.SaveAsToolStripMenuItem_Click);
+            // 
+            // exportPatchMainMenuItem
+            // 
+            this.exportPatchMainMenuItem.Name = "exportPatchMainMenuItem";
+            this.exportPatchMainMenuItem.Size = new System.Drawing.Size(210, 26);
+            this.exportPatchMainMenuItem.Text = "Export 16-byte Patch JSON...";
+            this.exportPatchMainMenuItem.Click += new System.EventHandler(this.ExportPatchMainMenuItem_Click);
             // 
             // toolStripSeparator2
             // 
@@ -160,7 +175,8 @@
             // 
             this.editToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.undoMainMenuItem,
-            this.redoMainMenuItem});
+            this.redoMainMenuItem,
+            this.findInArchiveMainMenuItem});
             this.editToolStripMenuItem.Name = "editToolStripMenuItem";
             this.editToolStripMenuItem.Size = new System.Drawing.Size(49, 24);
             this.editToolStripMenuItem.Text = "Edit";
@@ -181,6 +197,14 @@
             this.redoMainMenuItem.Text = "Redo";
             this.redoMainMenuItem.Click += new System.EventHandler(this.RedoMainMenuItem_Click);
             // 
+            // findInArchiveMainMenuItem
+            // 
+            this.findInArchiveMainMenuItem.Name = "findInArchiveMainMenuItem";
+            this.findInArchiveMainMenuItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.F)));
+            this.findInArchiveMainMenuItem.Size = new System.Drawing.Size(224, 26);
+            this.findInArchiveMainMenuItem.Text = "Find in Archive...";
+            this.findInArchiveMainMenuItem.Click += new System.EventHandler(this.FindInArchiveMainMenuItem_Click);
+            // 
             // itemMainMenuItem
             // 
             this.itemMainMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
@@ -188,6 +212,7 @@
             this.toolStripSeparator4,
             this.extractToMainMenuItem,
             this.extractRawToToolStripMenuItem,
+            this.copyPathMainMenuItem,
             this.toolStripSeparator3,
             this.replaceMainMenuItem});
             this.itemMainMenuItem.Name = "itemMainMenuItem";
@@ -214,6 +239,13 @@
             this.extractToMainMenuItem.Text = "Extract To...";
             this.extractToMainMenuItem.Click += new System.EventHandler(this.ExtractToToolStripMenuItem_Click);
             // 
+            // copyPathMainMenuItem
+            // 
+            this.copyPathMainMenuItem.Name = "copyPathMainMenuItem";
+            this.copyPathMainMenuItem.Size = new System.Drawing.Size(224, 26);
+            this.copyPathMainMenuItem.Text = "Copy Archive Path";
+            this.copyPathMainMenuItem.Click += new System.EventHandler(this.CopyPathToolStripMenuItem_Click);
+            // 
             // toolStripSeparator3
             // 
             this.toolStripSeparator3.Name = "toolStripSeparator3";
@@ -237,7 +269,9 @@
             this.filePreviewMainMenuItem,
             this.toolStripSeparator1,
             this.itemDetailsMainMenuItem,
-            this.consoleMainMenuItem});
+            this.consoleMainMenuItem,
+            this.resetLayoutSeparator,
+            this.resetLayoutMainMenuItem});
             this.viewMainMenuItem.Name = "viewMainMenuItem";
             this.viewMainMenuItem.Size = new System.Drawing.Size(55, 24);
             this.viewMainMenuItem.Text = "View";
@@ -296,6 +330,18 @@
             this.consoleMainMenuItem.Text = "Console";
             this.consoleMainMenuItem.Click += new System.EventHandler(this.ConsoleToolStripMenuItem_Click);
             // 
+            // resetLayoutSeparator
+            // 
+            this.resetLayoutSeparator.Name = "resetLayoutSeparator";
+            this.resetLayoutSeparator.Size = new System.Drawing.Size(223, 6);
+            // 
+            // resetLayoutMainMenuItem
+            // 
+            this.resetLayoutMainMenuItem.Name = "resetLayoutMainMenuItem";
+            this.resetLayoutMainMenuItem.Size = new System.Drawing.Size(226, 26);
+            this.resetLayoutMainMenuItem.Text = "Reset Window Layout";
+            this.resetLayoutMainMenuItem.Click += new System.EventHandler(this.ResetLayoutMainMenuItem_Click);
+            // 
             // toolsMainMenuItem
             // 
             this.toolsMainMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
@@ -342,6 +388,8 @@
             this.itemContextMenuStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.quickExtractContextMenuItem,
             this.extractToContextMenuItem,
+            this.extractRawContextMenuItem,
+            this.copyPathContextMenuItem,
             this.ReplaceContextMenuItem});
             this.itemContextMenuStrip.Name = "itemContextMenuStrip";
             this.itemContextMenuStrip.Size = new System.Drawing.Size(165, 76);
@@ -360,6 +408,20 @@
             this.extractToContextMenuItem.Size = new System.Drawing.Size(164, 24);
             this.extractToContextMenuItem.Text = "Extract To...";
             this.extractToContextMenuItem.Click += new System.EventHandler(this.ExtractToContextMenuItem_Click);
+            // 
+            // extractRawContextMenuItem
+            // 
+            this.extractRawContextMenuItem.Name = "extractRawContextMenuItem";
+            this.extractRawContextMenuItem.Size = new System.Drawing.Size(180, 24);
+            this.extractRawContextMenuItem.Text = "Extract Raw To...";
+            this.extractRawContextMenuItem.Click += new System.EventHandler(this.extractRawToToolStripMenuItem_Click);
+            // 
+            // copyPathContextMenuItem
+            // 
+            this.copyPathContextMenuItem.Name = "copyPathContextMenuItem";
+            this.copyPathContextMenuItem.Size = new System.Drawing.Size(180, 24);
+            this.copyPathContextMenuItem.Text = "Copy Archive Path";
+            this.copyPathContextMenuItem.Click += new System.EventHandler(this.CopyPathToolStripMenuItem_Click);
             // 
             // ReplaceContextMenuItem
             // 
@@ -436,6 +498,13 @@
         private System.Windows.Forms.ToolStripMenuItem itemDebugViewMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem filePreviewMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem extractRawToToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem exportPatchMainMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem findInArchiveMainMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem copyPathMainMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem extractRawContextMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem copyPathContextMenuItem;
+        private System.Windows.Forms.ToolStripSeparator resetLayoutSeparator;
+        private System.Windows.Forms.ToolStripMenuItem resetLayoutMainMenuItem;
     }
 }
 

@@ -98,6 +98,41 @@ internal class SettingsService : ISettingsService
 		set => Settings.RecentFiles = value;
 	}
 
+	/// <inheritdoc/>
+	public int? WindowLeft
+	{
+		get => Settings.WindowLeft;
+		set => Settings.WindowLeft = value;
+	}
+
+	/// <inheritdoc/>
+	public int? WindowTop
+	{
+		get => Settings.WindowTop;
+		set => Settings.WindowTop = value;
+	}
+
+	/// <inheritdoc/>
+	public int? WindowWidth
+	{
+		get => Settings.WindowWidth;
+		set => Settings.WindowWidth = value;
+	}
+
+	/// <inheritdoc/>
+	public int? WindowHeight
+	{
+		get => Settings.WindowHeight;
+		set => Settings.WindowHeight = value;
+	}
+
+	/// <inheritdoc/>
+	public bool WindowMaximized
+	{
+		get => Settings.WindowMaximized;
+		set => Settings.WindowMaximized = value;
+	}
+
 	private IFileSystem FileSystem { get; }
 
 	private Settings.Settings Settings { get; set; }

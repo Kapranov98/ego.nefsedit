@@ -163,13 +163,18 @@ internal partial class BrowseAllForm : DockContent
 	private void LoadArchive(NefsArchive? archive)
 	{
 		// Clear current list
-		this.itemsListView.Items.Clear();
-		this.listItems.Clear();
-
-		if (archive == null)
+		this.itemsListView.BeginUpdate();
+		try
 		{
-			return;
-		}
+			this.itemsListView.Items.Clear();
+			this.listItems.Clear();
+			this.filterTextBox.Text = "";
+			this.filterCountLabel.Text = "";
+
+			if (archive == null)
+			{
+				return;
+			}
 
 		// Load all items in the NeFS archive into the listview
 		foreach (var item in archive.Items.EnumerateById())
@@ -374,6 +379,60 @@ internal partial class BrowseAllForm : DockContent
 		}
 
 		this.itemsListView.Items.AddRange(this.listItems.Values.ToArray());
+		this.filterCountLabel.Text = $"{this.listItems.Count:N0} items";
+		}
+		finally
+		{
+			this.itemsListView.EndUpdate();
+		}
+	}
+
+	private void FilterTextBox_TextChanged(object? sender, EventArgs e)
+	{
+		ApplyFilter();
+	}
+
+	private void FilterClearButton_Click(object? sender, EventArgs e)
+	{
+		this.filterTextBox.Text = "";
+	}
+
+	private void ApplyFilter()
+	{
+		if (Workspace.Archive == null)
+		{
+			return;
+		}
+
+		var query = this.filterTextBox.Text.Trim();
+		this.itemsListView.BeginUpdate();
+		try
+		{
+			this.itemsListView.Items.Clear();
+			if (string.IsNullOrEmpty(query))
+			{
+				this.itemsListView.Items.AddRange(this.listItems.Values.ToArray());
+				this.filterCountLabel.Text = $"{this.listItems.Count:N0} items";
+				return;
+			}
+
+			var matched = new List<ListViewItem>();
+			foreach (var kvp in this.listItems)
+			{
+				var path = Workspace.Archive.Items.GetItemFilePath(kvp.Key.Id);
+				if (path.Contains(query, StringComparison.OrdinalIgnoreCase))
+				{
+					matched.Add(kvp.Value);
+				}
+			}
+
+			this.itemsListView.Items.AddRange(matched.ToArray());
+			this.filterCountLabel.Text = $"{matched.Count:N0} / {this.listItems.Count:N0} items";
+		}
+		finally
+		{
+			this.itemsListView.EndUpdate();
+		}
 	}
 
 	private void OnWorkspaceArchiveClosed(object? sender, EventArgs e)

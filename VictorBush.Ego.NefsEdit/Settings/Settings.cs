@@ -52,4 +52,14 @@ public class Settings
 	/// Gets or sets the list of recently opened files.
 	/// </summary>
 	public List<RecentFile> RecentFiles { get; set; }
+
+	public int? WindowLeft { get; set; }
+
+	public int? WindowTop { get; set; }
+
+	public int? WindowWidth { get; set; }
+
+	public int? WindowHeight { get; set; }
+
+	public bool WindowMaximized { get; set; }
 }

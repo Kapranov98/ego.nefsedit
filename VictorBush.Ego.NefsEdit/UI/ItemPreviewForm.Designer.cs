@@ -24,6 +24,8 @@ namespace VictorBush.Ego.NefsEdit.UI
             this.searchTextBox = new System.Windows.Forms.TextBox();
             this.findNextButton = new System.Windows.Forms.Button();
             this.wordWrapCheckBox = new System.Windows.Forms.CheckBox();
+            this.prettyXmlCheckBox = new System.Windows.Forms.CheckBox();
+            this.exportLngButton = new System.Windows.Forms.Button();
             this.loadFullButton = new System.Windows.Forms.Button();
             this.textBox = new System.Windows.Forms.TextBox();
             this.lngListView = new System.Windows.Forms.ListView();
@@ -36,6 +38,8 @@ namespace VictorBush.Ego.NefsEdit.UI
             // topPanel
             //
             this.topPanel.Controls.Add(this.loadFullButton);
+            this.topPanel.Controls.Add(this.exportLngButton);
+            this.topPanel.Controls.Add(this.prettyXmlCheckBox);
             this.topPanel.Controls.Add(this.wordWrapCheckBox);
             this.topPanel.Controls.Add(this.findNextButton);
             this.topPanel.Controls.Add(this.searchTextBox);
@@ -45,7 +49,7 @@ namespace VictorBush.Ego.NefsEdit.UI
             this.topPanel.Location = new System.Drawing.Point(0, 0);
             this.topPanel.Name = "topPanel";
             this.topPanel.Padding = new System.Windows.Forms.Padding(4);
-            this.topPanel.Size = new System.Drawing.Size(700, 58);
+            this.topPanel.Size = new System.Drawing.Size(740, 58);
             this.topPanel.TabIndex = 0;
             //
             // statusLabel
@@ -54,7 +58,7 @@ namespace VictorBush.Ego.NefsEdit.UI
             this.statusLabel.Dock = System.Windows.Forms.DockStyle.Top;
             this.statusLabel.Location = new System.Drawing.Point(4, 4);
             this.statusLabel.Name = "statusLabel";
-            this.statusLabel.Size = new System.Drawing.Size(692, 20);
+            this.statusLabel.Size = new System.Drawing.Size(732, 20);
             this.statusLabel.TabIndex = 0;
             this.statusLabel.Text = "Select a file to preview.";
             //
@@ -62,7 +66,7 @@ namespace VictorBush.Ego.NefsEdit.UI
             //
             this.modeComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.modeComboBox.FormattingEnabled = true;
-            this.modeComboBox.Items.AddRange(new object[] { "Auto", "Text", "Hex", "LNG" });
+            this.modeComboBox.Items.AddRange(new object[] { "Auto", "Text", "Hex", "LNG", "ERPK" });
             this.modeComboBox.Location = new System.Drawing.Point(4, 27);
             this.modeComboBox.Name = "modeComboBox";
             this.modeComboBox.Size = new System.Drawing.Size(80, 23);
@@ -74,16 +78,16 @@ namespace VictorBush.Ego.NefsEdit.UI
             this.searchTextBox.Location = new System.Drawing.Point(90, 27);
             this.searchTextBox.Name = "searchTextBox";
             this.searchTextBox.PlaceholderText = "Search...";
-            this.searchTextBox.Size = new System.Drawing.Size(210, 23);
+            this.searchTextBox.Size = new System.Drawing.Size(200, 23);
             this.searchTextBox.TabIndex = 2;
             this.searchTextBox.TextChanged += new System.EventHandler(this.SearchTextBox_TextChanged);
             this.searchTextBox.KeyDown += new System.Windows.Forms.KeyEventHandler(this.SearchTextBox_KeyDown);
             //
             // findNextButton
             //
-            this.findNextButton.Location = new System.Drawing.Point(306, 26);
+            this.findNextButton.Location = new System.Drawing.Point(296, 26);
             this.findNextButton.Name = "findNextButton";
-            this.findNextButton.Size = new System.Drawing.Size(64, 25);
+            this.findNextButton.Size = new System.Drawing.Size(58, 25);
             this.findNextButton.TabIndex = 3;
             this.findNextButton.Text = "Find";
             this.findNextButton.UseVisualStyleBackColor = true;
@@ -92,20 +96,44 @@ namespace VictorBush.Ego.NefsEdit.UI
             // wordWrapCheckBox
             //
             this.wordWrapCheckBox.AutoSize = true;
-            this.wordWrapCheckBox.Location = new System.Drawing.Point(378, 29);
+            this.wordWrapCheckBox.Location = new System.Drawing.Point(362, 29);
             this.wordWrapCheckBox.Name = "wordWrapCheckBox";
-            this.wordWrapCheckBox.Size = new System.Drawing.Size(60, 19);
+            this.wordWrapCheckBox.Size = new System.Drawing.Size(56, 19);
             this.wordWrapCheckBox.TabIndex = 4;
             this.wordWrapCheckBox.Text = "Wrap";
             this.wordWrapCheckBox.UseVisualStyleBackColor = true;
             this.wordWrapCheckBox.CheckedChanged += new System.EventHandler(this.WordWrapCheckBox_CheckedChanged);
             //
+            // prettyXmlCheckBox
+            //
+            this.prettyXmlCheckBox.AutoSize = true;
+            this.prettyXmlCheckBox.Checked = true;
+            this.prettyXmlCheckBox.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.prettyXmlCheckBox.Location = new System.Drawing.Point(424, 29);
+            this.prettyXmlCheckBox.Name = "prettyXmlCheckBox";
+            this.prettyXmlCheckBox.Size = new System.Drawing.Size(80, 19);
+            this.prettyXmlCheckBox.TabIndex = 5;
+            this.prettyXmlCheckBox.Text = "Format XML";
+            this.prettyXmlCheckBox.UseVisualStyleBackColor = true;
+            this.prettyXmlCheckBox.CheckedChanged += new System.EventHandler(this.PrettyXmlCheckBox_CheckedChanged);
+            //
+            // exportLngButton
+            //
+            this.exportLngButton.Location = new System.Drawing.Point(362, 26);
+            this.exportLngButton.Name = "exportLngButton";
+            this.exportLngButton.Size = new System.Drawing.Size(96, 25);
+            this.exportLngButton.TabIndex = 6;
+            this.exportLngButton.Text = "Export LNG...";
+            this.exportLngButton.UseVisualStyleBackColor = true;
+            this.exportLngButton.Visible = false;
+            this.exportLngButton.Click += new System.EventHandler(this.ExportLngButton_Click);
+            //
             // loadFullButton
             //
-            this.loadFullButton.Location = new System.Drawing.Point(444, 26);
+            this.loadFullButton.Location = new System.Drawing.Point(512, 26);
             this.loadFullButton.Name = "loadFullButton";
             this.loadFullButton.Size = new System.Drawing.Size(82, 25);
-            this.loadFullButton.TabIndex = 5;
+            this.loadFullButton.TabIndex = 7;
             this.loadFullButton.Text = "Load Full";
             this.loadFullButton.UseVisualStyleBackColor = true;
             this.loadFullButton.Visible = false;
@@ -122,7 +150,7 @@ namespace VictorBush.Ego.NefsEdit.UI
             this.textBox.Name = "textBox";
             this.textBox.ReadOnly = true;
             this.textBox.ScrollBars = System.Windows.Forms.ScrollBars.Both;
-            this.textBox.Size = new System.Drawing.Size(700, 392);
+            this.textBox.Size = new System.Drawing.Size(740, 392);
             this.textBox.TabIndex = 1;
             this.textBox.WordWrap = false;
             //
@@ -138,12 +166,13 @@ namespace VictorBush.Ego.NefsEdit.UI
             this.lngListView.HideSelection = false;
             this.lngListView.Location = new System.Drawing.Point(0, 58);
             this.lngListView.Name = "lngListView";
-            this.lngListView.Size = new System.Drawing.Size(700, 392);
+            this.lngListView.Size = new System.Drawing.Size(740, 392);
             this.lngListView.TabIndex = 2;
             this.lngListView.UseCompatibleStateImageBehavior = false;
             this.lngListView.View = System.Windows.Forms.View.Details;
             this.lngListView.VirtualMode = true;
             this.lngListView.Visible = false;
+            this.lngListView.ColumnClick += new System.Windows.Forms.ColumnClickEventHandler(this.LngListView_ColumnClick);
             this.lngListView.RetrieveVirtualItem += new System.Windows.Forms.RetrieveVirtualItemEventHandler(this.LngListView_RetrieveVirtualItem);
             this.lngListView.DoubleClick += new System.EventHandler(this.LngListView_DoubleClick);
             this.lngListView.KeyDown += new System.Windows.Forms.KeyEventHandler(this.LngListView_KeyDown);
@@ -167,7 +196,7 @@ namespace VictorBush.Ego.NefsEdit.UI
             //
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(700, 450);
+            this.ClientSize = new System.Drawing.Size(740, 450);
             this.Controls.Add(this.lngListView);
             this.Controls.Add(this.textBox);
             this.Controls.Add(this.topPanel);
@@ -185,6 +214,8 @@ namespace VictorBush.Ego.NefsEdit.UI
         private System.Windows.Forms.TextBox searchTextBox;
         private System.Windows.Forms.Button findNextButton;
         private System.Windows.Forms.CheckBox wordWrapCheckBox;
+        private System.Windows.Forms.CheckBox prettyXmlCheckBox;
+        private System.Windows.Forms.Button exportLngButton;
         private System.Windows.Forms.Button loadFullButton;
         private System.Windows.Forms.TextBox textBox;
         private System.Windows.Forms.ListView lngListView;

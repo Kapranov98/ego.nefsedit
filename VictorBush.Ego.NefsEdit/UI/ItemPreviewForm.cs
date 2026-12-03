@@ -2,6 +2,8 @@
 
 using System.IO;
 using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
 using VictorBush.Ego.NefsEdit.Services;
 using VictorBush.Ego.NefsEdit.Utility;
 using VictorBush.Ego.NefsEdit.Workspace;
@@ -11,13 +13,18 @@ using WeifenLuo.WinFormsUI.Docking;
 namespace VictorBush.Ego.NefsEdit.UI;
 
 /// <summary>
-/// Dock panel for previewing selected archive file contents (Text, Hex, and EGO LNGT).
+/// Dock panel for previewing selected archive file contents (Text/XML, Hex, EGO LNGT, and ERPK headers).
 /// </summary>
 internal partial class ItemPreviewForm : DockContent
 {
 	private const int DefaultPreviewLimitBytes = 2 * 1024 * 1024;
 	private const int LngPreviewLimitBytes = 32 * 1024 * 1024;
 	private const int HexDumpLimitBytes = 128 * 1024;
+
+	private static readonly JsonSerializerOptions JsonOptions = new()
+	{
+		WriteIndented = true,
+	};
 
 	private readonly IUiService uiService;
 	private readonly INefsEditWorkspace workspace;
@@ -28,6 +35,8 @@ internal partial class ItemPreviewForm : DockContent
 	private bool currentTruncated;
 	private List<LngFileParser.LngEntry>? allLngEntries;
 	private List<LngFileParser.LngEntry> filteredLngEntries = [];
+	private int lngSortColumn;
+	private bool lngSortAscending = true;
 	private int textSearchIndex;
 
 	public ItemPreviewForm(INefsEditWorkspace workspace, IUiService uiService)
@@ -48,6 +57,7 @@ internal partial class ItemPreviewForm : DockContent
 		Text = 1,
 		Hex = 2,
 		Lng = 3,
+		Erpk = 4,
 	}
 
 	private void OnWorkspaceArchiveClosed(object? sender, EventArgs e)
@@ -81,6 +91,7 @@ internal partial class ItemPreviewForm : DockContent
 		this.textBox.Text = "";
 		this.statusLabel.Text = message;
 		this.loadFullButton.Visible = false;
+		this.exportLngButton.Visible = false;
 	}
 
 	private async Task LoadPreviewAsync(NefsItem? item, bool fullLoad)
@@ -105,8 +116,11 @@ internal partial class ItemPreviewForm : DockContent
 		this.currentItem = item;
 		this.allLngEntries = null;
 		this.filteredLngEntries = [];
+		this.lngSortColumn = 0;
+		this.lngSortAscending = true;
 		this.lngListView.VirtualListSize = 0;
 		this.loadFullButton.Visible = false;
+		this.exportLngButton.Visible = false;
 		this.statusLabel.Text = $"Loading {item.FileName}...";
 		this.textBox.Text = "";
 
@@ -141,7 +155,7 @@ internal partial class ItemPreviewForm : DockContent
 			{
 				this.statusLabel.Text = $"Preview error: {ex.Message}";
 				this.textBox.Text = ex.ToString();
-				ShowTextPanel();
+				ShowTextPanel(isTextMode: true);
 			}
 		}
 	}
@@ -157,12 +171,17 @@ internal partial class ItemPreviewForm : DockContent
 		var bytes = this.currentBytes;
 		var mode = (PreviewMode)Math.Max(0, this.modeComboBox.SelectedIndex);
 		var isLng = LngFileParser.IsLngFile(bytes);
+		var isErp = ErpFileParser.IsErpFile(bytes);
 
 		if (mode == PreviewMode.Auto)
 		{
 			if (isLng)
 			{
 				mode = PreviewMode.Lng;
+			}
+			else if (isErp)
+			{
+				mode = PreviewMode.Erpk;
 			}
 			else if (LooksLikeText(bytes, item.FileName))
 			{
@@ -186,7 +205,7 @@ internal partial class ItemPreviewForm : DockContent
 				{
 					this.statusLabel.Text = $"{item.FileName} | {sizeText} | Not an LNGT file";
 					this.textBox.Text = "File does not have an LNGT header.";
-					ShowTextPanel();
+					ShowTextPanel(isTextMode: false);
 					return;
 				}
 
@@ -194,7 +213,7 @@ internal partial class ItemPreviewForm : DockContent
 				{
 					this.statusLabel.Text = $"{item.FileName} | {sizeText} | LNGT truncated, click 'Load Full'";
 					this.textBox.Text = "LNGT file was truncated by preview size limit. Click 'Load Full' to parse all entries.";
-					ShowTextPanel();
+					ShowTextPanel(isTextMode: false);
 					return;
 				}
 
@@ -206,24 +225,52 @@ internal partial class ItemPreviewForm : DockContent
 				{
 					this.statusLabel.Text = $"{item.FileName} | {sizeText} | LNGT parse error";
 					this.textBox.Text = $"Failed to parse LNGT: {ex.Message}";
-					ShowTextPanel();
+					ShowTextPanel(isTextMode: false);
 					return;
 				}
 			}
 
-			ApplyLngFilter();
+			ApplyLngFilterAndSort();
 			this.statusLabel.Text = $"{item.FileName} | {sizeText} | LNGT ({this.filteredLngEntries.Count:N0}/{this.allLngEntries.Count:N0} rows)";
 			ShowLngPanel();
+			return;
+		}
+
+		if (mode == PreviewMode.Erpk)
+		{
+			if (!isErp)
+			{
+				this.statusLabel.Text = $"{item.FileName} | {sizeText} | Not an ERPK file";
+				this.textBox.Text = "File does not have an ERPK header.";
+				ShowTextPanel(isTextMode: false);
+				return;
+			}
+
+			try
+			{
+				var (dataOffset, resources) = ErpFileParser.ParseHeader(bytes);
+				this.statusLabel.Text = $"{item.FileName} | {sizeText} | ERPK ({resources.Count} resources, data@0x{dataOffset:X})";
+				this.textBox.Text = FormatErpkSummary(dataOffset, resources);
+			}
+			catch (Exception ex)
+			{
+				this.statusLabel.Text = $"{item.FileName} | {sizeText} | ERPK parse error";
+				this.textBox.Text = $"Failed to parse ERPK header: {ex.Message}\r\n\r\n{FormatHexDump(bytes.AsSpan(0, Math.Min(bytes.Length, HexDumpLimitBytes)))}";
+			}
+
+			this.textBox.SelectionStart = 0;
+			this.textBox.SelectionLength = 0;
+			ShowTextPanel(isTextMode: true);
 			return;
 		}
 
 		if (mode == PreviewMode.Text)
 		{
 			this.statusLabel.Text = $"{item.FileName} | {sizeText} | Text{truncText}";
-			this.textBox.Text = DecodeTextForDisplay(bytes);
+			this.textBox.Text = DecodeTextForDisplay(bytes, this.prettyXmlCheckBox.Checked && !this.currentTruncated);
 			this.textBox.SelectionStart = 0;
 			this.textBox.SelectionLength = 0;
-			ShowTextPanel();
+			ShowTextPanel(isTextMode: true);
 			return;
 		}
 
@@ -236,24 +283,28 @@ internal partial class ItemPreviewForm : DockContent
 		this.textBox.Text = FormatHexDump(bytes.AsSpan(0, hexBytesLen));
 		this.textBox.SelectionStart = 0;
 		this.textBox.SelectionLength = 0;
-		ShowTextPanel();
+		ShowTextPanel(isTextMode: false);
 	}
 
-	private void ShowTextPanel()
+	private void ShowTextPanel(bool isTextMode)
 	{
 		this.lngListView.Visible = false;
+		this.exportLngButton.Visible = false;
 		this.textBox.Visible = true;
-		this.wordWrapCheckBox.Visible = true;
+		this.wordWrapCheckBox.Visible = isTextMode;
+		this.prettyXmlCheckBox.Visible = isTextMode;
 	}
 
 	private void ShowLngPanel()
 	{
 		this.textBox.Visible = false;
 		this.wordWrapCheckBox.Visible = false;
+		this.prettyXmlCheckBox.Visible = false;
+		this.exportLngButton.Visible = this.allLngEntries != null;
 		this.lngListView.Visible = true;
 	}
 
-	private void ApplyLngFilter()
+	private void ApplyLngFilterAndSort()
 	{
 		if (this.allLngEntries == null)
 		{
@@ -263,20 +314,52 @@ internal partial class ItemPreviewForm : DockContent
 		}
 
 		var query = this.searchTextBox.Text.Trim();
-		if (string.IsNullOrEmpty(query))
-		{
-			this.filteredLngEntries = this.allLngEntries;
-		}
-		else
-		{
-			this.filteredLngEntries = this.allLngEntries
-				.Where(e => e.Key.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-							e.Value.Contains(query, StringComparison.OrdinalIgnoreCase))
-				.ToList();
-		}
+		IEnumerable<LngFileParser.LngEntry> rows = string.IsNullOrEmpty(query)
+			? this.allLngEntries
+			: this.allLngEntries.Where(e =>
+				e.Key.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+				e.Value.Contains(query, StringComparison.OrdinalIgnoreCase));
 
+		rows = (this.lngSortColumn, this.lngSortAscending) switch
+		{
+			(0, true) => rows.OrderBy(e => e.Index),
+			(0, false) => rows.OrderByDescending(e => e.Index),
+			(1, true) => rows.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase),
+			(1, false) => rows.OrderByDescending(e => e.Key, StringComparer.OrdinalIgnoreCase),
+			(2, true) => rows.OrderBy(e => e.Value, StringComparer.OrdinalIgnoreCase),
+			(2, false) => rows.OrderByDescending(e => e.Value, StringComparer.OrdinalIgnoreCase),
+			_ => rows,
+		};
+
+		this.filteredLngEntries = rows.ToList();
 		this.lngListView.VirtualListSize = this.filteredLngEntries.Count;
 		this.lngListView.Invalidate();
+	}
+
+	private static string FormatErpkSummary(ulong dataOffset, IReadOnlyList<ErpFileParser.ErpResource> resources)
+	{
+		var sb = new StringBuilder();
+		sb.AppendLine($"ERPK Resources: {resources.Count} (Data Offset: 0x{dataOffset:X})");
+		sb.AppendLine(new string('-', 88));
+
+		for (var i = 0; i < resources.Count; i++)
+		{
+			var res = resources[i];
+			ulong totalUncomp = 0;
+			ulong totalPacked = 0;
+			foreach (var f in res.Fragments)
+			{
+				totalUncomp += f.UncompressedSize;
+				totalPacked += f.PackedSize;
+			}
+
+			var fragDesc = string.Join(", ", res.Fragments.Select(f =>
+				$"{f.Type}[comp=0x{f.CompressionType:X2}, {f.PackedSize:N0}->{f.UncompressedSize:N0}]"));
+			sb.AppendLine($"[{i + 1,4}] {res.Name}");
+			sb.AppendLine($"       Packed: {totalPacked:N0} B | Uncompressed: {totalUncomp:N0} B | {fragDesc}");
+		}
+
+		return sb.ToString();
 	}
 
 	private static bool LooksLikeText(ReadOnlySpan<byte> data, string fileName)
@@ -289,7 +372,6 @@ internal partial class ItemPreviewForm : DockContent
 		var ext = Path.GetExtension(fileName).ToLowerInvariant();
 		if (ext is ".xml" or ".txt" or ".json" or ".ini" or ".cfg" or ".csv" or ".lua" or ".manifest")
 		{
-			// Check there are no NUL bytes in sample (binary .manifest files have NULs)
 			var sampleLen = Math.Min(data.Length, 4096);
 			if (data.Slice(0, sampleLen).IndexOf((byte)0) < 0)
 			{
@@ -316,7 +398,7 @@ internal partial class ItemPreviewForm : DockContent
 		return controlCount * 20 < checkLen;
 	}
 
-	private static string DecodeTextForDisplay(byte[] bytes)
+	private static string DecodeTextForDisplay(byte[] bytes, bool formatXml)
 	{
 		if (bytes.Length == 0)
 		{
@@ -330,7 +412,25 @@ internal partial class ItemPreviewForm : DockContent
 		}
 
 		var text = Encoding.UTF8.GetString(bytes, offset, bytes.Length - offset);
-		// Normalize lone LF to CRLF for WinForms TextBox
+		if (formatXml)
+		{
+			var trimmed = text.TrimStart();
+			if (trimmed.StartsWith('<'))
+			{
+				try
+				{
+					var doc = XDocument.Parse(text, LoadOptions.PreserveWhitespace);
+					text = doc.Declaration != null
+						? $"{doc.Declaration}{Environment.NewLine}{doc}"
+						: doc.ToString();
+				}
+				catch
+				{
+					// Fall back to raw text if XML is incomplete or malformed
+				}
+			}
+		}
+
 		return text.Replace("\r\n", "\n").Replace("\n", "\r\n");
 	}
 
@@ -393,7 +493,7 @@ internal partial class ItemPreviewForm : DockContent
 		this.textSearchIndex = 0;
 		if (this.lngListView.Visible && this.allLngEntries != null)
 		{
-			ApplyLngFilter();
+			ApplyLngFilterAndSort();
 			if (this.currentItem != null)
 			{
 				this.statusLabel.Text = $"{this.currentItem.FileName} | {this.currentItem.DataSource.Size.ExtractedSize:N0} B | LNGT ({this.filteredLngEntries.Count:N0}/{this.allLngEntries.Count:N0} rows)";
@@ -444,12 +544,78 @@ internal partial class ItemPreviewForm : DockContent
 		this.textBox.WordWrap = this.wordWrapCheckBox.Checked;
 	}
 
+	private void PrettyXmlCheckBox_CheckedChanged(object? sender, EventArgs e)
+	{
+		if (this.currentItem != null && this.textBox.Visible)
+		{
+			RenderCurrentData();
+		}
+	}
+
 	private async void LoadFullButton_Click(object? sender, EventArgs e)
 	{
 		if (this.currentItem != null)
 		{
 			await LoadPreviewAsync(this.currentItem, fullLoad: true);
 		}
+	}
+
+	private void ExportLngButton_Click(object? sender, EventArgs e)
+	{
+		if (this.allLngEntries == null || this.currentItem == null)
+		{
+			return;
+		}
+
+		var rowsToExport = this.filteredLngEntries.Count > 0 ? this.filteredLngEntries : this.allLngEntries;
+		var defaultName = Path.GetFileNameWithoutExtension(this.currentItem.FileName) + ".tsv";
+		var (result, outPath) = this.uiService.ShowSaveFileDialog(defaultName, "TSV files (*.tsv)|*.tsv|JSON files (*.json)|*.json");
+		if (result != DialogResult.OK)
+		{
+			return;
+		}
+
+		if (Path.GetExtension(outPath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+		{
+			var dict = new Dictionary<string, string>(rowsToExport.Count);
+			foreach (var row in rowsToExport)
+			{
+				dict[row.Key] = row.Value;
+			}
+
+			var json = JsonSerializer.Serialize(dict, JsonOptions);
+			File.WriteAllText(outPath, json, new UTF8Encoding(false));
+		}
+		else
+		{
+			using var writer = new StreamWriter(outPath, false, new UTF8Encoding(false));
+			writer.WriteLine("Index\tKey\tText");
+			foreach (var row in rowsToExport)
+			{
+				var escapedVal = row.Value
+					.Replace("\r", "\\r")
+					.Replace("\n", "\\n")
+					.Replace("\t", "\\t");
+				writer.WriteLine($"{row.Index}\t{row.Key}\t{escapedVal}");
+			}
+		}
+
+		this.statusLabel.Text = $"Exported {rowsToExport.Count:N0} rows to {Path.GetFileName(outPath)}";
+	}
+
+	private void LngListView_ColumnClick(object? sender, ColumnClickEventArgs e)
+	{
+		if (this.lngSortColumn == e.Column)
+		{
+			this.lngSortAscending = !this.lngSortAscending;
+		}
+		else
+		{
+			this.lngSortColumn = e.Column;
+			this.lngSortAscending = true;
+		}
+
+		ApplyLngFilterAndSort();
 	}
 
 	private void LngListView_RetrieveVirtualItem(object? sender, RetrieveVirtualItemEventArgs e)

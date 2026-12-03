@@ -99,6 +99,19 @@ internal interface INefsEditWorkspace
 	void Execute(INefsEditCommand command);
 
 	/// <summary>
+	/// Exports 16-byte aligned diff patches for modified items in a headless archive (e.g. game.dat) as JSON.
+	/// </summary>
+	/// <returns>True if exported.</returns>
+	Task<bool> ExportHeadlessPatchByDialogAsync();
+
+	/// <summary>
+	/// Extracts the selected items' raw transformed bytes without decryption or decompression.
+	/// </summary>
+	/// <param name="items">The items to extract raw.</param>
+	/// <returns>True if extracted.</returns>
+	Task<bool> ExtractItemsRawByDialogAsync(IReadOnlyList<NefsItem> items);
+
+	/// <summary>
 	/// Shows a dialog to allow the user to choose where to save the file(s) and extracts them to the desired location.
 	/// </summary>
 	/// <param name="items">The items to extract.</param>

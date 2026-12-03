@@ -24,6 +24,7 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 	private static readonly ILogger Log = LogHelper.GetLogger();
 
 	private List<NefsItem> selectedItems = new List<NefsItem>();
+	private readonly Dictionary<NefsItemId, (long Offset, uint TransformedSize, uint ExtractedSize)> originalFileExtents = new();
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="NefsEditWorkspace"/> class.
@@ -155,6 +156,7 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 		// Close archive
 		Archive = null;
 		ArchiveSource = null;
+		this.originalFileExtents.Clear();
 		UndoBuffer.Reset();
 		SelectItems(Enumerable.Empty<NefsItem>());
 
@@ -233,6 +235,151 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 		}
 
 		return (output.ToArray(), totalExtracted > (uint)output.Length);
+	}
+
+	/// <inheritdoc/>
+	public async Task<bool> ExtractItemsRawByDialogAsync(IReadOnlyList<NefsItem> items)
+	{
+		if (items == null || items.Count == 0 || Archive == null)
+		{
+			return false;
+		}
+
+		var extractionList = new List<(NefsItem Item, string FilePath)>();
+		if (items.Count == 1 && items[0].Type == NefsItemType.File)
+		{
+			var item = items[0];
+			var (result, outputFilePath) = UiService.ShowSaveFileDialog(item.FileName + ".raw", "All files (*.*)|*.*");
+			if (result != DialogResult.OK)
+			{
+				return false;
+			}
+
+			extractionList.Add((item, outputFilePath));
+		}
+		else
+		{
+			var (result, outputDir) = UiService.ShowFolderBrowserDialog("Choose where to extract raw item bytes.");
+			if (result != DialogResult.OK)
+			{
+				return false;
+			}
+
+			foreach (var item in items)
+			{
+				extractionList.AddRange(GetExtractionList(item, Archive.Items, outputDir));
+			}
+		}
+
+		await ProgressService.RunModalTaskAsync(p => Task.Run(async () =>
+		{
+			using var t = p.BeginTask(1.0f);
+			Log.LogInformation("----------------------------");
+			Log.LogInformation($"Extracting {extractionList.Count} raw items...");
+
+			for (var i = 0; i < extractionList.Count; i++)
+			{
+				var (item, filePath) = extractionList[i];
+				using var st = p.BeginSubTask(1.0f / extractionList.Count, $"({i + 1}/{extractionList.Count}) Extracting raw '{item.FileName}'...");
+				try
+				{
+					var dir = Path.GetDirectoryName(filePath);
+					if (!string.IsNullOrEmpty(dir) && !FileSystem.Directory.Exists(dir))
+					{
+						FileSystem.Directory.CreateDirectory(dir);
+					}
+
+					using var input = FileSystem.OpenRead(item.DataSource);
+					input.Seek(item.DataSource.Offset, SeekOrigin.Begin);
+					using var output = FileSystem.File.Open(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+					await input.CopyPartialAsync(output, item.DataSource.Size.TransformedSize, p.CancellationToken).ConfigureAwait(false);
+				}
+				catch (Exception ex)
+				{
+					Log.LogError(ex, $"Failed to extract raw item {item.FileName}.");
+				}
+			}
+
+			Log.LogInformation("Raw extraction complete.");
+		}));
+
+		return true;
+	}
+
+	/// <inheritdoc/>
+	public async Task<bool> ExportHeadlessPatchByDialogAsync()
+	{
+		if (Archive == null || ArchiveSource is not HeadlessSource headlessSource)
+		{
+			UiService.ShowMessageBox("16-byte patch export is available for open executable-header archives (e.g. game.dat).", icon: MessageBoxIcon.Information);
+			return false;
+		}
+
+		var (result, outPath) = UiService.ShowSaveFileDialog("game_dat_patch.json", "JSON files (*.json)|*.json");
+		if (result != DialogResult.OK)
+		{
+			return false;
+		}
+
+		var exported = false;
+		await ProgressService.RunModalTaskAsync(p => Task.Run(async () =>
+		{
+			try
+			{
+				using var t = p.BeginTask(1.0f, "Generating 16-byte patch JSON");
+				var regions = await PrepareHeadlessReplacementsAsync(p).ConfigureAwait(false);
+				if (regions.Count == 0)
+				{
+					UiService.ShowMessageBox("No modified files to export.", icon: MessageBoxIcon.Information);
+					return;
+				}
+
+				string origSha;
+				string patchedSha;
+				List<HeadlessPatchUtility.PatchBlock> blocks;
+
+				using (var origStream = FileSystem.File.OpenRead(headlessSource.DataFilePath))
+				{
+					blocks = HeadlessPatchUtility.Compute16ByteDiffBlocks(origStream, regions);
+					origSha = HeadlessPatchUtility.ComputeSha256(origStream);
+				}
+
+				var tempCopy = Path.Combine(Path.GetTempPath(), $"nefsedit-patch-{Guid.NewGuid():N}.dat");
+				try
+				{
+					FileSystem.File.Copy(headlessSource.DataFilePath, tempCopy, true);
+					using (var patchStream = FileSystem.File.Open(tempCopy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+					{
+						foreach (var region in regions)
+						{
+							patchStream.Seek(region.EntryOffset, SeekOrigin.Begin);
+							await patchStream.WriteAsync(region.NewBytes, p.CancellationToken).ConfigureAwait(false);
+						}
+
+						patchedSha = HeadlessPatchUtility.ComputeSha256(patchStream);
+					}
+				}
+				finally
+				{
+					if (FileSystem.File.Exists(tempCopy))
+					{
+						FileSystem.File.Delete(tempCopy);
+					}
+				}
+
+				var json = HeadlessPatchUtility.FormatPatchJson(origSha, patchedSha, blocks);
+				await FileSystem.File.WriteAllTextAsync(outPath, json, p.CancellationToken).ConfigureAwait(false);
+				exported = true;
+				Log.LogInformation($"Exported {blocks.Count} 16-byte patch block(s) to {outPath}.");
+			}
+			catch (Exception ex)
+			{
+				Log.LogError(ex, $"Failed to export patch JSON to {outPath}.");
+				UiService.ShowMessageBox($"Failed to export patch JSON:\r\n{ex.Message}", icon: MessageBoxIcon.Error);
+			}
+		}));
+
+		return exported;
 	}
 
 	/// <inheritdoc/>
@@ -461,6 +608,11 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 	/// <inheritdoc/>
 	public async Task<bool> SaveArchiveAsync(string destFilePath)
 	{
+		if (ArchiveSource is HeadlessSource headlessSource)
+		{
+			return await DoSaveHeadlessArchiveAsync(headlessSource, destFilePath);
+		}
+
 		return await DoSaveStandardArchiveAsync(destFilePath);
 	}
 
@@ -483,14 +635,27 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 			return false;
 		}
 
+		if (ArchiveSource != null &&
+			string.Equals(Path.GetFullPath(path), Path.GetFullPath(ArchiveSource.FilePath), StringComparison.OrdinalIgnoreCase))
+		{
+			var confirm = UiService.ShowMessageBox(
+				$"You are about to overwrite the source archive directly:\r\n{path}\r\n\r\nMake sure you have a backup. Continue?",
+				"Overwrite Archive?",
+				MessageBoxButtons.YesNo,
+				MessageBoxIcon.Warning);
+			if (confirm != DialogResult.Yes)
+			{
+				return false;
+			}
+		}
+
 		switch (ArchiveSource)
 		{
 			case StandardSource _:
 				return await DoSaveStandardArchiveAsync(path);
 
-			case HeadlessSource _:
-				UiService.ShowMessageBox("Saving executable header archives is not supported.", icon: MessageBoxIcon.Error);
-				return false;
+			case HeadlessSource headlessSource:
+				return await DoSaveHeadlessArchiveAsync(headlessSource, path);
 
 			default:
 				throw new ArgumentException("Unknown archive source type.");
@@ -532,6 +697,7 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 				{
 					Archive = await NefsReader.ReadArchiveAsync(source, p);
 					ArchiveSource = source;
+					CaptureOriginalExtents(Archive);
 				}
 
 				using (p.BeginTask(0.1f, "Preparing UI"))
@@ -545,6 +711,172 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 			catch (Exception ex)
 			{
 				Log.LogError(ex, $"Failed to open archive {source.FilePath}.");
+			}
+		}));
+
+		return result;
+	}
+
+	private void CaptureOriginalExtents(NefsArchive archive)
+	{
+		this.originalFileExtents.Clear();
+		foreach (var item in archive.Items.EnumerateById())
+		{
+			if (item.Type == NefsItemType.File)
+			{
+				this.originalFileExtents[item.Id] = (
+					item.DataSource.Offset,
+					item.DataSource.Size.TransformedSize,
+					item.DataSource.Size.ExtractedSize);
+			}
+		}
+	}
+
+	private async Task<List<HeadlessPatchUtility.ReplacementRegion>> PrepareHeadlessReplacementsAsync(NefsProgress p)
+	{
+		if (Archive == null)
+		{
+			return [];
+		}
+
+		var regions = new List<HeadlessPatchUtility.ReplacementRegion>();
+		var seenOffsets = new HashSet<long>();
+
+		foreach (var item in Archive.Items.EnumerateById())
+		{
+			if (item.State == NefsItemState.None || item.Type == NefsItemType.Directory)
+			{
+				continue;
+			}
+
+			if (item.State is NefsItemState.Added or NefsItemState.Removed)
+			{
+				throw new InvalidOperationException(
+					"Adding or removing files is not supported for executable-header archives (EXE TOC cannot be modified).");
+			}
+
+			if (!this.originalFileExtents.TryGetValue(item.Id, out var orig))
+			{
+				throw new InvalidOperationException($"Original extent missing for '{item.FileName}'.");
+			}
+
+			if (!seenOffsets.Add(orig.Offset))
+			{
+				continue;
+			}
+
+			byte[] newBytes;
+			if (item.DataSource.IsTransformed || item.Transform == null)
+			{
+				using var src = FileSystem.OpenRead(item.DataSource);
+				src.Seek(item.DataSource.Offset, SeekOrigin.Begin);
+				newBytes = new byte[item.DataSource.Size.TransformedSize];
+				await src.ReadExactlyAsync(newBytes, p.CancellationToken).ConfigureAwait(false);
+			}
+			else
+			{
+				using var src = FileSystem.OpenRead(item.DataSource);
+				using var ms = new MemoryStream();
+				await NefsTransformer.TransformAsync(
+					src,
+					item.DataSource.Offset,
+					item.DataSource.Size.ExtractedSize,
+					ms,
+					0,
+					item.Transform,
+					p).ConfigureAwait(false);
+				newBytes = ms.ToArray();
+			}
+
+			if ((uint)newBytes.Length > orig.TransformedSize)
+			{
+				var itemPath = Archive.Items.GetItemFilePath(item.Id);
+				throw new InvalidOperationException(
+					$"Transformed size of '{itemPath}' ({newBytes.Length:N0} B) exceeds original slot ({orig.TransformedSize:N0} B) in archive.");
+			}
+
+			if (item.Transform?.IsZlibCompressed != true && item.DataSource.Size.ExtractedSize != orig.ExtractedSize)
+			{
+				Log.LogWarning(
+					$"Item '{item.FileName}' extracted size ({item.DataSource.Size.ExtractedSize:N0} B) differs from EXE header size ({orig.ExtractedSize:N0} B).");
+			}
+
+			var fullPath = Archive.Items.GetItemFilePath(item.Id);
+			regions.Add(new HeadlessPatchUtility.ReplacementRegion(fullPath, orig.Offset, newBytes));
+		}
+
+		return regions;
+	}
+
+	private async Task<bool> DoSaveHeadlessArchiveAsync(HeadlessSource headlessSource, string destFilePath)
+	{
+		if (Archive == null)
+		{
+			Log.LogError("Failed to save archive: no archive open.");
+			return false;
+		}
+
+		Log.LogInformation("----------------------------");
+		Log.LogInformation($"Writing in-place headless archive: {destFilePath}.");
+		var result = false;
+
+		await ProgressService.RunModalTaskAsync(p => Task.Run(async () =>
+		{
+			using var tt = p.BeginTask(1.0f);
+			try
+			{
+				var regions = await PrepareHeadlessReplacementsAsync(p).ConfigureAwait(false);
+				var tempFile = Path.Combine(
+					Path.GetDirectoryName(destFilePath) ?? Path.GetTempPath(),
+					$".nefsedit-save-{Guid.NewGuid():N}.tmp");
+
+				try
+				{
+					FileSystem.File.Copy(headlessSource.DataFilePath, tempFile, true);
+					using (var stream = FileSystem.File.Open(tempFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+					{
+						foreach (var region in regions)
+						{
+							stream.Seek(region.EntryOffset, SeekOrigin.Begin);
+							await stream.WriteAsync(region.NewBytes, p.CancellationToken).ConfigureAwait(false);
+						}
+
+						await stream.FlushAsync(p.CancellationToken).ConfigureAwait(false);
+					}
+
+					FileSystem.File.Move(tempFile, destFilePath, true);
+				}
+				catch
+				{
+					if (FileSystem.File.Exists(tempFile))
+					{
+						FileSystem.File.Delete(tempFile);
+					}
+
+					throw;
+				}
+
+				var newSource = NefsArchiveSource.Headless(
+					destFilePath,
+					headlessSource.HeaderFilePath,
+					headlessSource.PrimaryOffset,
+					headlessSource.PrimarySize,
+					headlessSource.SecondaryOffset,
+					headlessSource.SecondarySize);
+
+				Archive = await NefsReader.ReadArchiveAsync(newSource, p).ConfigureAwait(false);
+				ArchiveSource = newSource;
+				CaptureOriginalExtents(Archive);
+				UndoBuffer.MarkAsSaved();
+
+				ArchiveSaved?.Invoke(this, EventArgs.Empty);
+				result = true;
+				Log.LogInformation($"In-place archive saved ({regions.Count} replaced item(s)).");
+			}
+			catch (Exception ex)
+			{
+				Log.LogError(ex, $"Failed to save archive {destFilePath}.");
+				UiService.ShowMessageBox($"Failed to save archive:\r\n{ex.Message}", icon: MessageBoxIcon.Error);
 			}
 		}));
 
@@ -587,6 +919,7 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 					var (archive, source) = await NefsWriter.WriteArchiveAsync(filePath, Archive, p);
 					Archive = archive;
 					ArchiveSource = source;
+					CaptureOriginalExtents(Archive);
 					UndoBuffer.MarkAsSaved();
 
 					ArchiveSaved?.Invoke(this, EventArgs.Empty);
