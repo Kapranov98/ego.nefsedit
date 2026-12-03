@@ -26,6 +26,10 @@ internal class NefsItemListBuilder160(NefsHeader160 header, ILogger logger)
 		// Gather attributes
 		var attributes = CreateAttributes(entryWritable);
 
+		// Offset and size
+		var dataOffset = Convert.ToInt64(entry.Start);
+		var extractedSize = sharedEntryInfo.Size;
+
 		// Data source
 		INefsDataSource dataSource;
 		NefsDataTransform? transform = null;
@@ -34,12 +38,14 @@ internal class NefsItemListBuilder160(NefsHeader160 header, ILogger logger)
 			// Item is a directory
 			dataSource = new NefsEmptyDataSource();
 		}
+		else if (entry.FirstBlock == NefsConstants.NoBlocksIndex || extractedSize == 0)
+		{
+			// Item has no blocks / is empty or untransformed
+			var size = new NefsItemSize(extractedSize);
+			dataSource = new NefsVolumeDataSource(itemList.Volumes[entryWritable.Volume], dataOffset, size);
+		}
 		else
 		{
-			// Offset and size
-			var dataOffset = Convert.ToInt64(entry.Start);
-			var extractedSize = sharedEntryInfo.Size;
-
 			var numBlocks = GetNumBlocks(extractedSize);
 			var blocks = BuildBlockList(entry.FirstBlock, numBlocks, attributes.IsTransformed ? null : GetTransform(0));
 			transform = blocks.FirstOrDefault()?.Transform ?? GetTransform(0);

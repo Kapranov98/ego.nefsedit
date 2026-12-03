@@ -211,6 +211,7 @@
             this.headlessSearchEntireExeCheckBox.Size = new System.Drawing.Size(144, 35);
             this.headlessSearchEntireExeCheckBox.TabIndex = 26;
             this.headlessSearchEntireExeCheckBox.Text = "Search Entire Exe";
+            this.headlessSearchEntireExeCheckBox.Checked = true;
             //
             // gameDatFilesLabel
             //

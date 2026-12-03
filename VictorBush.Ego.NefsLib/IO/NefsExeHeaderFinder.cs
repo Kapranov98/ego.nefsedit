@@ -111,10 +111,8 @@ public class NefsExeHeaderFinder : INefsExeHeaderFinder
 				// Find writeable data offset
 				var dataSectionRange = new DataRange(
 					dataSectionStart ?? 0,
-					dataSectionEnd ?? br.BaseStream.Length);
-				var writeableRange = await strategy
-					.FindWriteableDataOffsetAsync(br, dataSectionRange, foundWriteableRanges, p)
-					.ConfigureAwait(false);
+					dataSectionEnd ?? exeBytes.Length);
+				var writeableRange = strategy.FindWriteableDataOffset(exeBytes, dataSectionRange, foundWriteableRanges, p);
 				if (writeableRange.Start == -1)
 				{
 					Log.LogError($"Found a header at {strategy.FourCcOffset}, but could not find writeable data.");
@@ -231,63 +229,72 @@ public class NefsExeHeaderFinder : INefsExeHeaderFinder
 	    public abstract ValueTask<string> ReadAsync(EndianBinaryReader reader, NefsProgress p);
 
 	    /// <summary>
-	    /// Find the writeable data in an exe.
+	    /// Find the writeable data in an exe using a zero-allocation span scan.
 	    /// </summary>
 	    /// <returns>The writeable data range, or -1 if not found.</returns>
-	    public async ValueTask<DataRange> FindWriteableDataOffsetAsync(
-		    EndianBinaryReader reader,
+	    public DataRange FindWriteableDataOffset(
+		    ReadOnlySpan<byte> exeBytes,
 		    DataRange sectionRange,
 		    IReadOnlyList<DataRange> foundWriteableRanges,
 		    NefsProgress p)
 	    {
-		    reader.BaseStream.Seek(sectionRange.Start, SeekOrigin.Begin);
+		    var pos = Math.Max(0L, sectionRange.Start);
+		    var limit = Math.Min((long)exeBytes.Length, sectionRange.End) - WriteableDataSize;
+		    var iterations = 0;
 
-		    while (reader.BaseStream.Position + WriteableDataSize <= sectionRange.End)
+		    while (pos <= limit)
 		    {
-			    if (OverlapAdjust())
+			    if ((iterations++ & 0xFFFF) == 0)
 			    {
-				    // position may have moved so continue check the while condition
+				    p.CancellationToken.ThrowIfCancellationRequested();
+			    }
+
+			    var adjusted = OverlapAdjust(pos, WriteableDataSize, foundWriteableRanges);
+			    if (adjusted != pos)
+			    {
+				    pos = adjusted;
 				    continue;
 			    }
 
-			    var valid = await ValidateWriteableDataAsync(reader, p).ConfigureAwait(false);
-			    if (!valid)
+			    var slice = exeBytes.Slice((int)pos, (int)WriteableDataSize);
+			    if (ValidateWriteableData(slice))
 			    {
-				    continue;
+				    return new DataRange(pos, pos + WriteableDataSize);
 			    }
 
-			    var end = reader.BaseStream.Position;
-			    return new DataRange(end - WriteableDataSize, end);
+			    pos += NefsTocEntryWriteable160.ByteCount;
 		    }
 
 		    return new DataRange(-1, -1);
 
-		    bool OverlapAdjust()
+		    static long OverlapAdjust(long currentPos, long writeableSize, IReadOnlyList<DataRange> ranges)
 		    {
-			    var needAdjust = false;
-			    var start = reader.BaseStream.Position;
-			    var range = new DataRange(start, start + WriteableDataSize);
-			    foreach (var foundWriteableRange in foundWriteableRanges)
+			    var end = currentPos + writeableSize;
+			    for (var i = 0; i < ranges.Count; i++)
 			    {
-				    if (!foundWriteableRange.Overlaps(range))
+				    var r = ranges[i];
+				    if (currentPos < r.End && end > r.Start)
 				    {
-					    continue;
+					    currentPos = r.End;
+					    end = currentPos + writeableSize;
 				    }
-
-				    range = new DataRange(foundWriteableRange.End, foundWriteableRange.End + WriteableDataSize);
-				    needAdjust = true;
 			    }
 
-			    if (needAdjust)
-			    {
-				    reader.BaseStream.Seek(range.Start, SeekOrigin.Begin);
-			    }
-
-			    return needAdjust;
+			    return currentPos;
 		    }
 	    }
 
-	    protected abstract ValueTask<bool> ValidateWriteableDataAsync(EndianBinaryReader reader, NefsProgress p);
+	    protected static ushort ReadU16(ReadOnlySpan<byte> span, int offset, bool isLittleEndian) =>
+		    isLittleEndian
+			    ? BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(offset, 2))
+			    : BinaryPrimitives.ReadUInt16BigEndian(span.Slice(offset, 2));
+
+	    protected static uint ReadU32(ReadOnlySpan<byte> span, int offset, bool isLittleEndian) =>
+		    isLittleEndian
+			    ? BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(offset, 4))
+			    : BinaryPrimitives.ReadUInt32BigEndian(span.Slice(offset, 4));
+
+	    protected abstract bool ValidateWriteableData(ReadOnlySpan<byte> candidate);
 
 	    protected async ValueTask<string> ReadFileName(
 		    EndianBinaryReader reader,
@@ -336,6 +343,7 @@ public class NefsExeHeaderFinder : INefsExeHeaderFinder
 	    private NefsTocHeaderB160 toc;
 	    private IReadOnlyList<NefsTocEntry160> entries;
 	    private IReadOnlyList<NefsTocSharedEntryInfo160> entryInfos;
+	    private int probeIndex;
 
 	    public NefsExeHeaderFinderStrategy160(NefsTocHeaderA160 intro, int fourCcOffset, bool isLittleEndian)
 		    : base(intro, fourCcOffset, isLittleEndian)
@@ -358,62 +366,101 @@ public class NefsExeHeaderFinder : INefsExeHeaderFinder
 			    Convert.ToInt32(toc.NameTableStart - toc.SharedEntryInfoTableStart), p).ConfigureAwait(false);
 		    WriteableDataSize = this.entries.Count * NefsTocEntryWriteable160.ByteCount +
 		                        this.entryInfos.Count * NefsTocSharedEntryInfoWriteable160.ByteCount;
+		    this.probeIndex = SelectProbeIndex();
 		    return name;
 	    }
 
-	    protected override async ValueTask<bool> ValidateWriteableDataAsync(EndianBinaryReader reader, NefsProgress p)
+	    private int SelectProbeIndex()
 	    {
-		    var position = reader.BaseStream.Position;
-		    var writeableEntries = await ReadTocEntriesAsync<NefsTocEntryWriteable160>(reader,
-				    reader.BaseStream.Position,
-				    Convert.ToInt32(this.entries.Count * NefsTocEntryWriteable160.ByteCount), p)
-			    .ConfigureAwait(false);
-		    for (var i = 0; i < writeableEntries.Length; ++i)
+		    var fallback = -1;
+		    for (var i = 0; i < this.entries.Count; i++)
 		    {
-			    p.CancellationToken.ThrowIfCancellationRequested();
-			    var writeableEntry = writeableEntries[i];
-			    if (writeableEntry.Volume < this.toc.NumVolumes &&
-			        (writeableEntry.Flags & FlagMask) == writeableEntry.Flags)
+			    var entry = this.entries[i];
+			    if (entry.SharedInfo >= (uint)this.entryInfos.Count)
 			    {
 				    continue;
 			    }
 
-			    // setup position for the next read to be just past the first entry
-			    reader.BaseStream.Seek(position + NefsTocEntryWriteable160.ByteCount, SeekOrigin.Begin);
+			    var info = this.entryInfos[(int)entry.SharedInfo];
+			    if (info.FirstChild != info.FirstDuplicate || info.FirstDuplicate != (uint)i)
+			    {
+				    return i;
+			    }
+
+			    if (fallback < 0 && entry.Start != 0)
+			    {
+				    fallback = i;
+			    }
+		    }
+
+		    return fallback >= 0 ? fallback : 0;
+	    }
+
+	    protected override bool ValidateWriteableData(ReadOnlySpan<byte> candidate)
+	    {
+		    if (this.entries.Count == 0)
+		    {
+			    return true;
+		    }
+
+		    var sharedTableBase = this.entries.Count * NefsTocEntryWriteable160.ByteCount;
+		    if (!IsEntryValid(candidate, sharedTableBase, this.probeIndex))
+		    {
 			    return false;
 		    }
 
-		    var writeableEntryInfos = await ReadTocEntriesAsync<NefsTocSharedEntryInfoWriteable160>(reader,
-				    reader.BaseStream.Position,
-				    Convert.ToInt32(this.entryInfos.Count * NefsTocSharedEntryInfoWriteable160.ByteCount), p)
-			    .ConfigureAwait(false);
-		    var valid = true;
-		    for (var i = 0; i < writeableEntries.Length; ++i)
+		    for (var i = 0; i < this.entries.Count; ++i)
 		    {
-			    p.CancellationToken.ThrowIfCancellationRequested();
-			    var entry = this.entries[i];
-			    var writeableEntry = writeableEntries[i];
-			    var entryInfo = this.entryInfos[(int)entry.SharedInfo];
-			    var writeableEntryInfo = writeableEntryInfos[entry.SharedInfo];
-
-			    // Validate
-			    var firstDup = entryInfo.FirstDuplicate;
-			    var flags = (NefsTocEntryFlags150)writeableEntry.Flags;
-			    var fDir = flags.HasFlag(NefsTocEntryFlags150.Directory);
-			    if (((fDir && entry.Start == 0) || (!fDir && entryInfo.FirstChild == firstDup)) &&
-			        (flags.HasFlag(NefsTocEntryFlags150.Patched) || writeableEntryInfo.PatchedEntry == firstDup) &&
-			        (flags.HasFlag(NefsTocEntryFlags150.Duplicated) || firstDup == i))
+			    if (i != this.probeIndex && !IsEntryValid(candidate, sharedTableBase, i))
 			    {
-				    continue;
+				    return false;
 			    }
-
-			    valid = false;
-			    // setup position for the next read to be just past the first entry
-			    reader.BaseStream.Seek(position + NefsTocEntryWriteable160.ByteCount, SeekOrigin.Begin);
-			    break;
 		    }
 
-		    return valid;
+		    return true;
+	    }
+
+	    private bool IsEntryValid(ReadOnlySpan<byte> candidate, int sharedTableBase, int i)
+	    {
+		    var entry = this.entries[i];
+		    if (entry.SharedInfo >= (uint)this.entryInfos.Count)
+		    {
+			    return false;
+		    }
+
+		    var weOff = i * NefsTocEntryWriteable160.ByteCount;
+		    var volume = ReadU16(candidate, weOff, IsLittleEndian);
+		    var flagsVal = ReadU16(candidate, weOff + 2, IsLittleEndian);
+		    if (volume >= this.toc.NumVolumes || (flagsVal & FlagMask) != flagsVal)
+		    {
+			    return false;
+		    }
+
+		    var entryInfo = this.entryInfos[(int)entry.SharedInfo];
+		    var firstDup = entryInfo.FirstDuplicate;
+		    var flags = (NefsTocEntryFlags150)flagsVal;
+		    var fDir = flags.HasFlag(NefsTocEntryFlags150.Directory);
+		    if (!((fDir && entry.Start == 0) || (!fDir && entryInfo.FirstChild == firstDup)))
+		    {
+			    return false;
+		    }
+
+		    if (!flags.HasFlag(NefsTocEntryFlags150.Duplicated) && firstDup != i)
+		    {
+			    return false;
+		    }
+
+		    if (!flags.HasFlag(NefsTocEntryFlags150.Patched))
+		    {
+			    var weiOff = sharedTableBase + (int)entry.SharedInfo * NefsTocSharedEntryInfoWriteable160.ByteCount + 4;
+			    var patchedEntry = ReadU32(candidate, weiOff, IsLittleEndian);
+			    if (patchedEntry != firstDup)
+			    {
+				    return false;
+			    }
+		    }
+
+		    return true;
 	    }
     }
 
@@ -424,6 +471,7 @@ public class NefsExeHeaderFinder : INefsExeHeaderFinder
 	    private NefsTocHeaderB200 toc;
 	    private IReadOnlyList<NefsTocEntry160> entries;
 	    private IReadOnlyList<NefsTocSharedEntryInfo160> entryInfos;
+	    private int probeIndex;
 
 	    public NefsExeHeaderFinderStrategy200(NefsTocHeaderA160 intro, int fourCcOffset, bool isLittleEndian)
 		    : base(intro, fourCcOffset, isLittleEndian)
@@ -446,62 +494,93 @@ public class NefsExeHeaderFinder : INefsExeHeaderFinder
 			    Convert.ToInt32(toc.NameTableStart - toc.SharedEntryInfoTableStart), p).ConfigureAwait(false);
 		    WriteableDataSize = this.entries.Count * NefsTocEntryWriteable160.ByteCount +
 		                        this.entryInfos.Count * NefsTocSharedEntryInfoWriteable160.ByteCount;
+		    this.probeIndex = SelectProbeIndex();
 		    return name;
 	    }
 
-	    protected override async ValueTask<bool> ValidateWriteableDataAsync(EndianBinaryReader reader, NefsProgress p)
+	    private int SelectProbeIndex()
 	    {
-		    var position = reader.BaseStream.Position;
-		    var writeableEntries = await ReadTocEntriesAsync<NefsTocEntryWriteable160>(reader,
-				    reader.BaseStream.Position,
-				    Convert.ToInt32(this.entries.Count * NefsTocEntryWriteable160.ByteCount), p)
-			    .ConfigureAwait(false);
-		    for (var i = 0; i < writeableEntries.Length; ++i)
+		    var fallback = -1;
+		    for (var i = 0; i < this.entries.Count; i++)
 		    {
-			    p.CancellationToken.ThrowIfCancellationRequested();
-			    var writeableEntry = writeableEntries[i];
-			    if (writeableEntry.Volume < this.toc.NumVolumes &&
-			        (writeableEntry.Flags & FlagMask) == writeableEntry.Flags)
+			    var entry = this.entries[i];
+			    if (entry.SharedInfo >= (uint)this.entryInfos.Count)
 			    {
 				    continue;
 			    }
 
-			    // setup position for the next read to be just past the first entry
-			    reader.BaseStream.Seek(position + NefsTocEntryWriteable160.ByteCount, SeekOrigin.Begin);
+			    var info = this.entryInfos[(int)entry.SharedInfo];
+			    if (info.FirstChild != info.FirstDuplicate || info.FirstDuplicate != (uint)i)
+			    {
+				    return i;
+			    }
+
+			    if (fallback < 0 && entry.Start != 0)
+			    {
+				    fallback = i;
+			    }
+		    }
+
+		    return fallback >= 0 ? fallback : 0;
+	    }
+
+	    protected override bool ValidateWriteableData(ReadOnlySpan<byte> candidate)
+	    {
+		    if (this.entries.Count == 0)
+		    {
+			    return true;
+		    }
+
+		    var sharedTableBase = this.entries.Count * NefsTocEntryWriteable160.ByteCount;
+		    if (!IsEntryValid(candidate, sharedTableBase, this.probeIndex))
+		    {
 			    return false;
 		    }
 
-		    var writeableEntryInfos = await ReadTocEntriesAsync<NefsTocSharedEntryInfoWriteable160>(reader,
-				    reader.BaseStream.Position,
-				    Convert.ToInt32(this.entryInfos.Count * NefsTocSharedEntryInfoWriteable160.ByteCount), p)
-			    .ConfigureAwait(false);
-		    var valid = true;
-		    for (var i = 0; i < writeableEntries.Length; ++i)
+		    for (var i = 0; i < this.entries.Count; ++i)
 		    {
-			    p.CancellationToken.ThrowIfCancellationRequested();
-			    var entry = this.entries[i];
-			    var writeableEntry = writeableEntries[i];
-			    var entryInfo = this.entryInfos[(int)entry.SharedInfo];
-			    var writeableEntryInfo = writeableEntryInfos[entry.SharedInfo];
-
-			    // Validate
-			    var firstDup = entryInfo.FirstDuplicate;
-			    var flags = (NefsTocEntryFlags200)writeableEntry.Flags;
-			    var fDir = flags.HasFlag(NefsTocEntryFlags200.IsDirectory);
-			    if (((fDir && entry.Start == 0) || (!fDir && entryInfo.FirstChild == firstDup)) &&
-			        writeableEntryInfo.PatchedEntry == firstDup &&
-			        (flags.HasFlag(NefsTocEntryFlags200.IsDuplicated) || firstDup == i))
+			    if (i != this.probeIndex && !IsEntryValid(candidate, sharedTableBase, i))
 			    {
-				    continue;
+				    return false;
 			    }
-
-			    valid = false;
-			    // setup position for the next read to be just past the first entry
-			    reader.BaseStream.Seek(position + NefsTocEntryWriteable160.ByteCount, SeekOrigin.Begin);
-			    break;
 		    }
 
-		    return valid;
+		    return true;
+	    }
+
+	    private bool IsEntryValid(ReadOnlySpan<byte> candidate, int sharedTableBase, int i)
+	    {
+		    var entry = this.entries[i];
+		    if (entry.SharedInfo >= (uint)this.entryInfos.Count)
+		    {
+			    return false;
+		    }
+
+		    var weOff = i * NefsTocEntryWriteable160.ByteCount;
+		    var volume = ReadU16(candidate, weOff, IsLittleEndian);
+		    var flagsVal = ReadU16(candidate, weOff + 2, IsLittleEndian);
+		    if (volume >= this.toc.NumVolumes || (flagsVal & FlagMask) != flagsVal)
+		    {
+			    return false;
+		    }
+
+		    var entryInfo = this.entryInfos[(int)entry.SharedInfo];
+		    var firstDup = entryInfo.FirstDuplicate;
+		    var flags = (NefsTocEntryFlags200)flagsVal;
+		    var fDir = flags.HasFlag(NefsTocEntryFlags200.IsDirectory);
+		    if (!((fDir && entry.Start == 0) || (!fDir && entryInfo.FirstChild == firstDup)))
+		    {
+			    return false;
+		    }
+
+		    if (!flags.HasFlag(NefsTocEntryFlags200.IsDuplicated) && firstDup != i)
+		    {
+			    return false;
+		    }
+
+		    var weiOff = sharedTableBase + (int)entry.SharedInfo * NefsTocSharedEntryInfoWriteable160.ByteCount + 4;
+		    var patchedEntry = ReadU32(candidate, weiOff, IsLittleEndian);
+		    return patchedEntry == firstDup;
 	    }
     }
 }

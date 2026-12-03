@@ -20,6 +20,7 @@ internal partial class EditorForm : Form
 	private BrowseTreeForm browseTreeForm;
 	private ConsoleForm consoleForm;
 	private ItemDebugForm itemDebugForm;
+	private ItemPreviewForm itemPreviewForm;
 	private PropertyGridForm selectedFilePropertyForm;
 
 	/// <summary>
@@ -115,6 +116,7 @@ internal partial class EditorForm : Form
 		this.consoleForm = new ConsoleForm();
 		this.archiveDebugForm = new ArchiveDebugForm(Workspace, UiService);
 		this.itemDebugForm = new ItemDebugForm(Workspace, UiService);
+		this.itemPreviewForm = new ItemPreviewForm(Workspace, UiService);
 
 		// Redirect standard output to our console form
 		this.consoleForm.SetupConsole();
@@ -164,6 +166,12 @@ internal partial class EditorForm : Form
 	{
 		this.itemDebugForm.Show();
 		this.itemDebugForm.Focus();
+	}
+
+	private void FilePreviewMainMenuItem_Click(object sender, EventArgs e)
+	{
+		this.itemPreviewForm.Show();
+		this.itemPreviewForm.Focus();
 	}
 
 	private void ItemDetailsToolStripMenuItem_Click(object sender, EventArgs e)
@@ -342,6 +350,11 @@ internal partial class EditorForm : Form
 		this.itemDebugForm.CloseButtonVisible = false;
 		this.itemDebugForm.DockAreas = WeifenLuo.WinFormsUI.Docking.DockAreas.Document | WeifenLuo.WinFormsUI.Docking.DockAreas.Float;
 		this.itemDebugForm.HideOnClose = true;
+
+		this.itemPreviewForm.Show(this.browseTreeForm.Pane, WeifenLuo.WinFormsUI.Docking.DockAlignment.Bottom, 0.45);
+		this.itemPreviewForm.Text = "File Preview";
+		this.itemPreviewForm.DockAreas = WeifenLuo.WinFormsUI.Docking.DockAreas.Document | WeifenLuo.WinFormsUI.Docking.DockAreas.DockLeft | WeifenLuo.WinFormsUI.Docking.DockAreas.DockRight | WeifenLuo.WinFormsUI.Docking.DockAreas.DockTop | WeifenLuo.WinFormsUI.Docking.DockAreas.DockBottom | WeifenLuo.WinFormsUI.Docking.DockAreas.Float;
+		this.itemPreviewForm.HideOnClose = true;
 
 		this.selectedFilePropertyForm.Show(this.browserDockPanel);
 		this.selectedFilePropertyForm.DockState = WeifenLuo.WinFormsUI.Docking.DockState.DockRight;

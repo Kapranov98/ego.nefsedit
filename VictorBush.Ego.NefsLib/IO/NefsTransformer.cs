@@ -156,7 +156,7 @@ public class NefsTransformer : INefsTransformer
 	{
 		using (var t = p.BeginTask(1.0f))
 		using (var inputStream = FileSystem.File.OpenRead(inputFile))
-		using (var outputStream = FileSystem.File.OpenWrite(outputFile))
+		using (var outputStream = FileSystem.File.Open(outputFile, FileMode.Create, FileAccess.Write, FileShare.None))
 		{
 			await DetransformAsync(inputStream, inputOffset, outputStream, outputOffset, extractedSize, chunks, p);
 		}
@@ -167,7 +167,7 @@ public class NefsTransformer : INefsTransformer
 	{
 		using (p.BeginTask(1.0f))
 		using (var inputStream = FileSystem.OpenRead(dataSource))
-		using (var outputStream = FileSystem.File.OpenWrite(outputFile))
+		using (var outputStream = FileSystem.File.Open(outputFile, FileMode.Create, FileAccess.Write, FileShare.None))
 		{
 			await DetransformAsync(inputStream, dataSource.Offset, outputStream, outputOffset,
 				dataSource.Size.ExtractedSize, dataSource.Size.Chunks, p);

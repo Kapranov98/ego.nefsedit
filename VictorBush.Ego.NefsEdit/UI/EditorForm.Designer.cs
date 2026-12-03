@@ -53,6 +53,7 @@
             this.debugViewMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.archiveDebugMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.itemDebugViewMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.filePreviewMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator1 = new System.Windows.Forms.ToolStripSeparator();
             this.itemDetailsMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.consoleMainMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -233,6 +234,7 @@
             this.debugViewMainMenuItem,
             this.archiveDebugMainMenuItem,
             this.itemDebugViewMainMenuItem,
+            this.filePreviewMainMenuItem,
             this.toolStripSeparator1,
             this.itemDetailsMainMenuItem,
             this.consoleMainMenuItem});
@@ -267,6 +269,13 @@
             this.itemDebugViewMainMenuItem.Size = new System.Drawing.Size(226, 26);
             this.itemDebugViewMainMenuItem.Text = "Item Debug View";
             this.itemDebugViewMainMenuItem.Click += new System.EventHandler(this.ItemDebugViewMainMenuItem_Click);
+            // 
+            // filePreviewMainMenuItem
+            // 
+            this.filePreviewMainMenuItem.Name = "filePreviewMainMenuItem";
+            this.filePreviewMainMenuItem.Size = new System.Drawing.Size(226, 26);
+            this.filePreviewMainMenuItem.Text = "File Preview";
+            this.filePreviewMainMenuItem.Click += new System.EventHandler(this.FilePreviewMainMenuItem_Click);
             // 
             // toolStripSeparator1
             // 
@@ -425,6 +434,7 @@
         private System.Windows.Forms.ToolStripMenuItem undoMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem redoMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem itemDebugViewMainMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem filePreviewMainMenuItem;
         private System.Windows.Forms.ToolStripMenuItem extractRawToToolStripMenuItem;
     }
 }

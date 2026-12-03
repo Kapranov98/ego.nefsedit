@@ -12,6 +12,7 @@ using VictorBush.Ego.NefsLib.DataSource;
 using VictorBush.Ego.NefsLib.IO;
 using VictorBush.Ego.NefsLib.Item;
 using VictorBush.Ego.NefsLib.Progress;
+using VictorBush.Ego.NefsLib.Utility;
 
 namespace VictorBush.Ego.NefsEdit.Workspace;
 
@@ -169,6 +170,69 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 	public void Execute(INefsEditCommand command)
 	{
 		UndoBuffer.Execute(command);
+	}
+
+	/// <inheritdoc/>
+	public async Task<(byte[] Bytes, bool Truncated)> ReadItemPreviewBytesAsync(NefsItem item, int maxBytes, CancellationToken cancellationToken)
+	{
+		if (Archive == null || item.Type != NefsItemType.File || maxBytes <= 0)
+		{
+			return ([], false);
+		}
+
+		var totalExtracted = item.DataSource.Size.ExtractedSize;
+		if (totalExtracted == 0)
+		{
+			return ([], false);
+		}
+
+		var targetMax = Math.Min(totalExtracted, (uint)maxBytes);
+		var chunks = item.DataSource.Size.Chunks;
+
+		using var inputStream = FileSystem.OpenRead(item.DataSource);
+		inputStream.Seek(item.DataSource.Offset, SeekOrigin.Begin);
+
+		if (!item.DataSource.IsTransformed || chunks.Count == 0)
+		{
+			var buffer = new byte[targetMax];
+			var readTotal = 0;
+			while (readTotal < buffer.Length)
+			{
+				var read = await inputStream.ReadAsync(buffer.AsMemory(readTotal), cancellationToken).ConfigureAwait(false);
+				if (read == 0)
+				{
+					break;
+				}
+
+				readTotal += read;
+			}
+
+			if (readTotal < buffer.Length)
+			{
+				Array.Resize(ref buffer, readTotal);
+			}
+
+			return (buffer, totalExtracted > (uint)readTotal);
+		}
+
+		using var output = new MemoryStream((int)Math.Min(targetMax, 1024 * 1024));
+		var bytesRemaining = totalExtracted;
+		var progress = new NefsProgress(cancellationToken);
+
+		for (var i = 0; i < chunks.Count && (uint)output.Length < targetMax; i++)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			var maxChunkOut = Math.Min(bytesRemaining, chunks[i].Transform.ChunkSize);
+			var allowedOut = Math.Min(maxChunkOut, targetMax - (uint)output.Length);
+			var written = await NefsTransformer.DetransformChunkAsync(inputStream, output, chunks[i], allowedOut, progress).ConfigureAwait(false);
+			bytesRemaining -= maxChunkOut;
+			if (written == 0)
+			{
+				break;
+			}
+		}
+
+		return (output.ToArray(), totalExtracted > (uint)output.Length);
 	}
 
 	/// <inheritdoc/>

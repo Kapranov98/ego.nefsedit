@@ -125,6 +125,15 @@ internal interface INefsEditWorkspace
 	Task<bool> OpenArchiveAsync(string filePath);
 
 	/// <summary>
+	/// Reads and detransforms up to <paramref name="maxBytes"/> of an item's contents for preview.
+	/// </summary>
+	/// <param name="item">The archive item to read.</param>
+	/// <param name="maxBytes">Maximum number of extracted bytes to read.</param>
+	/// <param name="cancellationToken">Cancellation token.</param>
+	/// <returns>The extracted bytes and whether the preview was truncated.</returns>
+	Task<(byte[] Bytes, bool Truncated)> ReadItemPreviewBytesAsync(NefsItem item, int maxBytes, CancellationToken cancellationToken);
+
+	/// <summary>
 	/// Opens the specified archive.
 	/// </summary>
 	/// <param name="source">Archive source to open.</param>
