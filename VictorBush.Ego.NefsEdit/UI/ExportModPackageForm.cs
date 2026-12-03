@@ -53,7 +53,7 @@ internal sealed class ExportModPackageForm : Form
 		};
 		this.externalLngCheckBox.CheckedChanged += (_, _) => UpdateSkuControls();
 
-		var skuLenText = hasLngAndSku ? $" (exact {sourceSku!.Length} ASCII chars)" : "";
+		var skuLenText = hasLngAndSku ? $" (current: '{sourceSku}', {sourceSku!.Length} chars)" : "";
 		var skuLabel = new Label { Text = $"External SKU folder name{skuLenText}:", Location = new Point(32, 150), AutoSize = true };
 		this.targetSkuBox = new TextBox
 		{

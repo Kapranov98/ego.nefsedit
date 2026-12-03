@@ -412,11 +412,23 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 		string? sourceSku = null;
 		if (replacedLngs.Count > 0 && skuItem != null)
 		{
-			var relPath = Archive.Items.GetItemFilePath(replacedLngs[0].Id).Replace('\\', '/');
-			var parts = relPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-			if (parts.Length >= 2)
+			if (skuItem.State != NefsItemState.Replaced)
 			{
-				sourceSku = parts[^2];
+				var (skuBytes, truncated) = await ReadItemPreviewBytesAsync(skuItem, int.MaxValue, CancellationToken.None).ConfigureAwait(true);
+				if (!truncated)
+				{
+					sourceSku = ModPackageExporter.TryReadProductName(skuBytes);
+				}
+			}
+
+			if (string.IsNullOrEmpty(sourceSku))
+			{
+				var relPath = Archive.Items.GetItemFilePath(replacedLngs[0].Id).Replace('\\', '/');
+				var parts = relPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+				if (parts.Length >= 2)
+				{
+					sourceSku = parts[^2];
+				}
 			}
 		}
 
@@ -569,11 +581,15 @@ internal class NefsEditWorkspace : INefsEditWorkspace
 				var patcherPath = Path.Combine(outDir, "NefsModPatcher.exe");
 				ModPackageExporter.WritePatcherExecutable(patcherPath);
 
+				var note = blocks.Count == 0 && redirectLng
+					? $"\r\n\r\nNote: game.dat already uses '{targetSku}', so 0 game.dat block patches were needed. To generate a patch for unpatched games, export from an original game.dat."
+					: "";
+
 				exported = true;
 				Log.LogInformation($"Exported mod package to {outDir}: {blocks.Count} patch block(s), {looseFiles.Count} loose file(s).");
 				UiService.ShowMessageBox(
 					$"Mod package exported to:\r\n{outDir}\r\n\r\n" +
-					$"- NefsModPatcher.exe\r\n- patch.json ({blocks.Count} 16-byte block(s))\r\n- {looseFiles.Count} loose file(s) in payload\\",
+					$"- NefsModPatcher.exe\r\n- patch.json ({blocks.Count} 16-byte block(s))\r\n- {looseFiles.Count} loose file(s) in payload\\{note}",
 					"Export Complete",
 					MessageBoxButtons.OK,
 					MessageBoxIcon.Information);

@@ -12,12 +12,24 @@ public class ModPackageExporterTests
 	[Fact]
 	public void PatchConfigSkuBytes_ReplacesSameLengthSku_PreservesLength()
 	{
-		var xml = "<Config><Product Name=\"2025_release\" /></Config>";
+		var xml = "<config>\r\n  <configset name=\"Product\">\r\n    <property name=\"Name\" value=\"2025_release\" />\r\n  </configset>\r\n</config>";
 		var orig = Encoding.UTF8.GetBytes(xml);
+
+		Assert.Equal("2025_release", ModPackageExporter.TryReadProductName(orig));
 
 		var patched = ModPackageExporter.PatchConfigSkuBytes(orig, "2025_release", "2025_russian");
 		Assert.Equal(orig.Length, patched.Length);
-		Assert.Equal("<Config><Product Name=\"2025_russian\" /></Config>", Encoding.UTF8.GetString(patched));
+		Assert.Equal("2025_russian", ModPackageExporter.TryReadProductName(patched));
+	}
+
+	[Fact]
+	public void PatchConfigSkuBytes_SameSku_ReturnsUnchangedCopy()
+	{
+		var xml = "<config><configset name=\"Product\"><property name=\"Name\" value=\"2025_russian\" /></configset></config>";
+		var orig = Encoding.UTF8.GetBytes(xml);
+
+		var patched = ModPackageExporter.PatchConfigSkuBytes(orig, "2025_russian", "2025_russian");
+		Assert.Equal(orig, patched);
 	}
 
 	[Fact]

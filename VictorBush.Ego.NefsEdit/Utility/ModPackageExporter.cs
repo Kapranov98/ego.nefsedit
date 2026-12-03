@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace VictorBush.Ego.NefsEdit.Utility;
 
@@ -14,6 +15,10 @@ namespace VictorBush.Ego.NefsEdit.Utility;
 /// </summary>
 internal static class ModPackageExporter
 {
+	private static readonly Regex ProductNameRegex = new(
+		@"(<configset\s+name\s*=\s*""Product""[^>]*>.*?<property\s+name\s*=\s*""Name""\s+value\s*=\s*"")([^""]+)("")",
+		RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
 	private static readonly JsonSerializerOptions JsonOptions = new()
 	{
 		WriteIndented = true,
@@ -21,24 +26,52 @@ internal static class ModPackageExporter
 
 	internal sealed record LooseFileEntry(string SourceRelative, string TargetRelative, string Sha256);
 
-	internal static byte[] PatchConfigSkuBytes(byte[] configSkuBytes, string sourceSku, string targetSku)
+	internal static string? TryReadProductName(byte[] configSkuBytes)
 	{
-		if (string.IsNullOrEmpty(sourceSku))
+		var text = Encoding.UTF8.GetString(configSkuBytes);
+		var m = ProductNameRegex.Match(text);
+		return m.Success ? m.Groups[2].Value : null;
+	}
+
+	internal static byte[] PatchConfigSkuBytes(byte[] configSkuBytes, string currentSku, string targetSku)
+	{
+		if (string.IsNullOrEmpty(currentSku))
 		{
-			throw new InvalidDataException("Source SKU folder name cannot be empty.");
+			throw new InvalidDataException("Current SKU folder name cannot be empty.");
 		}
 
-		if (string.IsNullOrEmpty(targetSku) || targetSku.Length != sourceSku.Length)
+		if (string.IsNullOrEmpty(targetSku) || targetSku.Length != currentSku.Length)
 		{
 			throw new InvalidDataException(
-				$"Target SKU '{targetSku}' must be the exact same length ({sourceSku.Length} chars) as '{sourceSku}'.");
+				$"Target SKU '{targetSku}' must be the exact same length ({currentSku.Length} chars) as '{currentSku}'.");
 		}
 
-		var srcBytes = Encoding.ASCII.GetBytes(sourceSku);
+		var srcBytes = Encoding.ASCII.GetBytes(currentSku);
 		var dstBytes = Encoding.ASCII.GetBytes(targetSku);
-		if (srcBytes.Length != sourceSku.Length || dstBytes.Length != targetSku.Length)
+		if (srcBytes.Length != currentSku.Length || dstBytes.Length != targetSku.Length)
 		{
 			throw new InvalidDataException("SKU folder name must contain ASCII characters only.");
+		}
+
+		if (string.Equals(currentSku, targetSku, StringComparison.Ordinal))
+		{
+			return (byte[])configSkuBytes.Clone();
+		}
+
+		// Prefer replacing the exact Product.Name attribute in XML so other fields aren't touched
+		var text = Encoding.UTF8.GetString(configSkuBytes);
+		var match = ProductNameRegex.Match(text);
+		if (match.Success && string.Equals(match.Groups[2].Value, currentSku, StringComparison.Ordinal))
+		{
+			var valGroup = match.Groups[2];
+			var prefixByteLen = Encoding.UTF8.GetByteCount(text.AsSpan(0, valGroup.Index));
+			if (prefixByteLen + srcBytes.Length <= configSkuBytes.Length &&
+				configSkuBytes.AsSpan(prefixByteLen, srcBytes.Length).SequenceEqual(srcBytes))
+			{
+				var patchedXml = (byte[])configSkuBytes.Clone();
+				dstBytes.CopyTo(patchedXml, prefixByteLen);
+				return patchedXml;
+			}
 		}
 
 		var patched = (byte[])configSkuBytes.Clone();
@@ -55,7 +88,7 @@ internal static class ModPackageExporter
 
 		if (count == 0)
 		{
-			throw new InvalidDataException($"Could not find '{sourceSku}' inside system/config_sku.xml.");
+			throw new InvalidDataException($"Could not find '{currentSku}' inside system/config_sku.xml.");
 		}
 
 		return patched;
@@ -64,6 +97,11 @@ internal static class ModPackageExporter
 	internal static string BuildDefaultTargetSku(string sourceSku)
 	{
 		if (string.Equals(sourceSku, "2025_release", StringComparison.OrdinalIgnoreCase))
+		{
+			return "2025_russian";
+		}
+
+		if (string.Equals(sourceSku, "2025_russian", StringComparison.OrdinalIgnoreCase))
 		{
 			return "2025_russian";
 		}
